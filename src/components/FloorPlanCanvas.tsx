@@ -49,14 +49,13 @@ const WHITEBOARD_EDGES: Array<{ id: WhiteboardEdge; label: string }> = [
   { id: 'right', label: 'Right' },
 ];
 
-export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
+export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = React.memo(({
   section,
   students,
   projectorMode = false,
   textScale = 2,
   activeHighlightId = null,
   spotlightActive = false,
-  isSpotlighting = false,
   onSaveFloorPlan,
   onApplyFloorPlanToAll,
   onMoveStudent,
@@ -88,42 +87,66 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
     origY: number;
   } | null>(null);
   const latestPlanRef = useRef<FloorPlanLayout>(draftPlan);
+  const onSaveFloorPlanRef = useRef(onSaveFloorPlan);
+  const inFlightSaveRef = useRef(false);
+  const lastSectionIdRef = useRef<string | undefined>(section?.id);
+  const lastPropPlanJsonRef = useRef<string>(JSON.stringify(sanitizeFloorPlan(section?.floorPlan)));
 
   useEffect(() => {
+    onSaveFloorPlanRef.current = onSaveFloorPlan;
+  }, [onSaveFloorPlan]);
+
+  useEffect(() => {
+    let rafId = 0;
     const measure = () => {
       const el = containerRef.current;
       if (el && el.clientWidth > 0 && el.clientHeight > 0) {
         const nextW = el.clientWidth;
         const nextH = el.clientHeight;
         setCanvasBox((prev) =>
-          Math.abs(prev.width - nextW) <= 1 && Math.abs(prev.height - nextH) <= 1
+          Math.abs(prev.width - nextW) <= 2 && Math.abs(prev.height - nextH) <= 2
             ? prev
             : { width: nextW, height: nextH }
         );
       }
     };
+    const scheduleMeasure = () => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(measure);
+    };
     measure();
-    const rafId = window.requestAnimationFrame(measure);
+    scheduleMeasure();
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
-      ro = new ResizeObserver(measure);
+      ro = new ResizeObserver(scheduleMeasure);
       ro.observe(containerRef.current);
     }
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', scheduleMeasure);
     return () => {
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', scheduleMeasure);
     };
   }, [projectorMode]);
 
   useEffect(() => {
-    if (!draggingKey) {
-      const next = sanitizeFloorPlan(section?.floorPlan);
+    const next = sanitizeFloorPlan(section?.floorPlan);
+    const nextJson = JSON.stringify(next);
+    const sectionChanged = section?.id !== lastSectionIdRef.current;
+    if (sectionChanged) {
+      lastSectionIdRef.current = section?.id;
+      inFlightSaveRef.current = false;
+      lastPropPlanJsonRef.current = nextJson;
+      setDraftPlan(next);
+      latestPlanRef.current = next;
+      return;
+    }
+    if (!draggingKey && !inFlightSaveRef.current && nextJson !== lastPropPlanJsonRef.current) {
+      lastPropPlanJsonRef.current = nextJson;
       setDraftPlan(next);
       latestPlanRef.current = next;
     }
-  }, [section?.floorPlan, draggingKey]);
+  }, [section?.id, section?.floorPlan, draggingKey]);
 
   useEffect(() => {
     if (!draggingKey) return;
@@ -156,8 +179,12 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
 
     const handlePointerUp = () => {
       dragStateRef.current = null;
+      inFlightSaveRef.current = true;
+      lastPropPlanJsonRef.current = JSON.stringify(latestPlanRef.current);
       setDraggingKey(null);
-      void onSaveFloorPlan(latestPlanRef.current);
+      Promise.resolve(onSaveFloorPlanRef.current(latestPlanRef.current)).finally(() => {
+        inFlightSaveRef.current = false;
+      });
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -166,7 +193,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [draggingKey, onSaveFloorPlan]);
+  }, [draggingKey]);
 
   const startDragItem = (
     e: React.PointerEvent,
@@ -238,8 +265,13 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
   };
   const zoomFactor = projectorMode ? zoomFactorMap[Math.max(1, Math.min(5, textScale))] ?? 1.0 : 1.0;
   const hasRoles = groups.some((g) => g.roles && Object.keys(g.roles).length > 0);
+  const studentsReadyForSection =
+    students.length === 0 || !section?.id || students[0].sectionId === section.id;
   const maxStudents = Math.max(
-    ...groups.map((g) => g.studentIds.filter((sid) => studentMap.has(sid)).length),
+    ...groups.map((g) => {
+      const matched = g.studentIds.filter((sid) => studentMap.has(sid)).length;
+      return studentsReadyForSection && studentMap.size > 0 ? matched : g.studentIds.length;
+    }),
     1
   );
 
@@ -422,7 +454,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
                   top: `${pos.y}%`,
                   width: `${cardWidthPx}px`,
                 }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl border-2 ${colorDef.border} bg-slate-900/95 shadow-2xl p-2 sm:p-2.5 flex flex-col gap-1.5 transition-shadow ${
+                className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl border-2 ${colorDef.border} bg-slate-900/95 shadow-2xl p-2 sm:p-2.5 flex flex-col gap-1.5 ${
                   draggingKey === grp.id ? 'z-30 ring-4 ring-amber-400/50' : 'z-20'
                 }`}
               >
@@ -501,21 +533,16 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
                           key={st.id}
                           draggable
                           onDragStart={(e) => handleStudentDragStart(e, st.id, grp.id)}
-                          className={`rounded-xl shrink-0 px-2 py-1 flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing transition-all ${
+                          className={`rounded-xl shrink-0 px-2 py-1 flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing border-2 transition-colors duration-75 ${
                             isHighlighted
-                              ? 'bg-amber-400 text-black border border-yellow-100 ring-2 ring-amber-300 shadow-lg'
+                              ? 'bg-amber-400 text-black border-yellow-100 ring-2 ring-amber-300 shadow-lg'
                               : isDimmed
-                              ? 'bg-slate-950/60 border border-slate-800/60 opacity-40'
-                              : 'bg-slate-950 border border-slate-800 hover:border-amber-400/50'
+                              ? 'bg-slate-950/60 border-slate-800/60 opacity-40'
+                              : 'bg-slate-950 border-slate-800 hover:border-amber-400/50'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              {isHighlighted && (
-                                <span className="text-sm shrink-0">
-                                  {isSpotlighting ? '🎯' : '🏆'}
-                                </span>
-                              )}
                               {isLocked && (
                                 <Lock
                                   className={`w-3.5 h-3.5 shrink-0 ${
@@ -635,4 +662,5 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
       </div>
     </div>
   );
-};
+});
+

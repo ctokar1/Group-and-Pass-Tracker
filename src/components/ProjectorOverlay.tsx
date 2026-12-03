@@ -114,7 +114,7 @@ const FIST_TO_FIVE_SCALE = [
   { num: 1, label: 'Need 1-on-1 help', color: 'border-rose-500 text-rose-300' },
 ];
 
-export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
+export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
   open,
   section,
   students,
@@ -177,39 +177,36 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
   const groupCountForMeasure = section?.groups?.length ?? 0;
   useEffect(() => {
     if (!open || projectorLayout !== 'grid') return;
+    let rafId = 0;
     const measure = () => {
       const el = gridContainerRef.current;
       if (el && el.clientWidth > 0 && el.clientHeight > 0) {
         const nextW = el.clientWidth;
         const nextH = el.clientHeight;
         setGridBox((prev) =>
-          Math.abs(prev.width - nextW) <= 1 && Math.abs(prev.height - nextH) <= 1
-            ? prev
-            : { width: nextW, height: nextH }
-        );
-      } else {
-        const nextW = Math.max(320, window.innerWidth - 32);
-        const nextH = Math.max(240, window.innerHeight - 130);
-        setGridBox((prev) =>
-          Math.abs(prev.width - nextW) <= 1 && Math.abs(prev.height - nextH) <= 1
+          Math.abs(prev.width - nextW) <= 2 && Math.abs(prev.height - nextH) <= 2
             ? prev
             : { width: nextW, height: nextH }
         );
       }
     };
+    const scheduleMeasure = () => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(measure);
+    };
 
     measure();
-    const rafId = window.requestAnimationFrame(measure);
+    scheduleMeasure();
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && gridContainerRef.current) {
-      ro = new ResizeObserver(measure);
+      ro = new ResizeObserver(scheduleMeasure);
       ro.observe(gridContainerRef.current);
     }
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', scheduleMeasure);
     return () => {
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', scheduleMeasure);
     };
   }, [open, projectorLayout, groupCountForMeasure]);
 
@@ -278,6 +275,15 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
     isSpotlightingRef.current = false;
   }, []);
 
+  const onNotifyErrorRef = useRef(onNotifyError);
+  const onSpotlightWinnerRef = useRef(onSpotlightWinner);
+  const onUpdateSpotlightDeckRef = useRef(onUpdateSpotlightDeck);
+  useEffect(() => {
+    onNotifyErrorRef.current = onNotifyError;
+    onSpotlightWinnerRef.current = onSpotlightWinner;
+    onUpdateSpotlightDeckRef.current = onUpdateSpotlightDeck;
+  }, [onNotifyError, onSpotlightWinner, onUpdateSpotlightDeck]);
+
   // Fist-to-Five 10s countdown
   useEffect(() => {
     if (!fistOpen || fistSeconds <= 0) return;
@@ -336,32 +342,33 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
   const runProjectedSpotlight = useCallback(() => {
     if (isSpotlightingRef.current) return;
     clearSpotlightTimeout();
-    if (assignedStudents.length === 0) {
-      onNotifyError('Generate groups first before picking a student!');
+    const assignedSnapshot = assignedStudents;
+    if (assignedSnapshot.length === 0) {
+      onNotifyErrorRef.current('Generate groups first before picking a student!');
       return;
     }
 
     const deckActive = localDeckModeRef.current;
-    const currentAssignedSet = new Set(assignedStudents.map((a) => a.studentId));
+    const currentAssignedSet = new Set(assignedSnapshot.map((a) => a.studentId));
     const currentCalled = localCalledIdsRef.current.filter((id) => currentAssignedSet.has(id));
     const currentCalledSet = new Set(currentCalled);
-    const currentRemaining = assignedStudents.filter((a) => !currentCalledSet.has(a.studentId));
+    const currentRemaining = assignedSnapshot.filter((a) => !currentCalledSet.has(a.studentId));
 
-    let winnerPool = assignedStudents;
+    let winnerPool = assignedSnapshot;
     let resetDeckFirst = false;
     if (deckActive) {
       if (currentRemaining.length > 0) {
         winnerPool = currentRemaining;
       } else {
         resetDeckFirst = true;
-        winnerPool = assignedStudents;
+        winnerPool = assignedSnapshot;
       }
     }
 
     const chosenWinner = winnerPool[Math.floor(Math.random() * winnerPool.length)];
     if (!chosenWinner) return;
 
-    onSpotlightWinner(null);
+    onSpotlightWinnerRef.current(null);
     isSpotlightingRef.current = true;
     setIsSpotlighting(true);
 
@@ -371,11 +378,11 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
 
     const tick = () => {
       step += 1;
-      let candidate: (typeof assignedStudents)[number] = chosenWinner;
+      let candidate: (typeof assignedSnapshot)[number] = chosenWinner;
       if (step < totalSteps) {
-        candidate = assignedStudents[Math.floor(Math.random() * assignedStudents.length)] || chosenWinner;
-        if (assignedStudents.length > 1 && candidate.studentId === prevId) {
-          const alternatives = assignedStudents.filter((a) => a.studentId !== prevId);
+        candidate = assignedSnapshot[Math.floor(Math.random() * assignedSnapshot.length)] || chosenWinner;
+        if (assignedSnapshot.length > 1 && candidate.studentId === prevId) {
+          const alternatives = assignedSnapshot.filter((a) => a.studentId !== prevId);
           if (alternatives.length > 0) {
             candidate = alternatives[Math.floor(Math.random() * alternatives.length)];
           }
@@ -395,9 +402,9 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
           const nextCalled = Array.from(new Set([...baseCalled, candidate.studentId]));
           localCalledIdsRef.current = nextCalled;
           setLocalCalledIds(nextCalled);
-          void onUpdateSpotlightDeck({ spotlightCalledIds: nextCalled });
+          void onUpdateSpotlightDeckRef.current({ spotlightCalledIds: nextCalled });
         }
-        onSpotlightWinner({
+        onSpotlightWinnerRef.current({
           studentId: candidate.studentId,
           studentName: candidate.studentName,
           groupName: candidate.groupName,
@@ -411,13 +418,7 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
     };
 
     tick();
-  }, [
-    assignedStudents,
-    clearSpotlightTimeout,
-    onNotifyError,
-    onSpotlightWinner,
-    onUpdateSpotlightDeck,
-  ]);
+  }, [assignedStudents, clearSpotlightTimeout]);
 
   // Keyboard hotkey triggers passed from App.tsx
   useEffect(() => {
@@ -467,7 +468,7 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
   const activeHighlightId = isSpotlighting
     ? highlightedStudentId
     : spotlightWinner?.studentId || null;
-  const spotlightActive = isSpotlighting || Boolean(spotlightWinner);
+  const spotlightActive = !isSpotlighting && Boolean(spotlightWinner);
 
   const zoomFactorMap: Record<number, number> = {
     1: 0.85,
@@ -485,9 +486,15 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
   };
   const zoomFactor = zoomFactorMap[textScale] ?? 1.0;
 
+  const studentsReadyForSection =
+    students.length === 0 || !section?.id || students[0].sectionId === section.id;
+
   const numGroups = groups.length;
   const maxStudents = Math.max(
-    ...groups.map((g) => g.studentIds.filter((sid) => studentMap.has(sid)).length),
+    ...groups.map((g) => {
+      const matched = g.studentIds.filter((sid) => studentMap.has(sid)).length;
+      return studentsReadyForSection && studentMap.size > 0 ? matched : g.studentIds.length;
+    }),
     1
   );
   const longestNameLen = Math.max(
@@ -628,8 +635,9 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950 text-white flex flex-col p-2.5 sm:p-4 overflow-hidden">
-      {/* Projector Header */}
-      <div className="no-print bg-slate-900/95 border border-slate-800 rounded-2xl px-4 py-2 sm:py-2.5 mb-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      {/* Projector Header Wrapper (overlays Spotlight banners cleanly with zero grid layout shift) */}
+      <div className="no-print relative mb-2 shrink-0">
+        <div className="bg-slate-900/95 border border-slate-800 rounded-2xl px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-3">
           <span className="text-xl">🐾</span>
           <div>
@@ -996,6 +1004,69 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
             Exit
           </button>
         </div>
+        </div>
+
+        {/* Live Shuffling Banner (anchored over header so groups grid never shifts or flickers) */}
+        {isSpotlighting && (
+          <div
+            className={`absolute inset-0 z-20 bg-slate-900/95 border-2 border-amber-400 text-amber-300 font-black px-4 rounded-2xl flex items-center justify-center shadow-2xl ${
+              textScale >= 4
+                ? 'text-xl sm:text-3xl'
+                : textScale >= 2
+                ? 'text-lg sm:text-2xl'
+                : 'text-base sm:text-xl'
+            }`}
+          >
+            🎯 Spotlighting across student groups...
+          </div>
+        )}
+
+        {/* Spotlight Winner Banner (anchored over header so groups grid never shifts or flickers) */}
+        {!isSpotlighting && spotlightWinner && (
+          <div
+            className={`absolute inset-x-0 top-0 min-h-full z-20 bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 text-black font-black py-2 px-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-2xl ${
+              textScale >= 4
+                ? 'text-xl sm:text-3xl'
+                : textScale >= 2
+                ? 'text-lg sm:text-2xl'
+                : 'text-base sm:text-xl'
+            }`}
+          >
+            <span className="hidden lg:inline-block w-44 shrink-0" aria-hidden="true" />
+            <span className="text-center truncate flex-1">
+              🏆 Spotlight Winner: {spotlightWinner.studentName} ({spotlightWinner.groupName})
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={runProjectedSpotlight}
+                className="px-2.5 py-1 bg-black text-amber-300 hover:bg-slate-900 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
+                title="Draw the next student immediately"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Draw Next
+              </button>
+              {localDeckMode && (
+                <button
+                  onClick={handleSkipReturnToDeck}
+                  className="px-2.5 py-1 bg-black/15 hover:bg-black/25 text-black rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
+                  title="Skip winner & return their card back to the uncalled deck"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  Return to Deck
+                </button>
+              )}
+              <button
+                onClick={handleCloseWinner}
+                className="px-2.5 py-1 bg-black/15 hover:bg-black/25 text-black rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
+                title="Close Spotlight Winner"
+                aria-label="Close Spotlight Winner"
+              >
+                <X className="w-4 h-4" />
+                Close
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Chained Timer Phase Banner */}
@@ -1088,68 +1159,6 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
         </div>
       )}
 
-      {/* Live Shuffling Banner */}
-      {isSpotlighting && (
-        <div
-          className={`bg-slate-900 border-2 border-amber-400 text-amber-300 font-black py-2 px-4 rounded-xl mb-2 text-center shrink-0 ${
-            textScale >= 4
-              ? 'text-2xl sm:text-3xl'
-              : textScale >= 2
-              ? 'text-xl sm:text-2xl'
-              : 'text-lg sm:text-xl'
-          }`}
-        >
-          🎯 Spotlighting across student groups...
-        </div>
-      )}
-
-      {/* Spotlight Winner Banner with Draw Next, Skip/Return to Deck & Close Options */}
-      {!isSpotlighting && spotlightWinner && (
-        <div
-          className={`bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 text-black font-black py-2.5 px-4 rounded-xl mb-2 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-lg ${
-            textScale >= 4
-              ? 'text-2xl sm:text-4xl'
-              : textScale >= 2
-              ? 'text-xl sm:text-3xl'
-              : 'text-lg sm:text-2xl'
-          }`}
-        >
-          <span className="hidden lg:inline-block w-44 shrink-0" aria-hidden="true" />
-          <span className="text-center truncate flex-1">
-            🏆 Spotlight Winner: {spotlightWinner.studentName} ({spotlightWinner.groupName})
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={runProjectedSpotlight}
-              className="px-2.5 py-1 bg-black text-amber-300 hover:bg-slate-900 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
-              title="Draw the next student immediately"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Draw Next
-            </button>
-            {localDeckMode && (
-              <button
-                onClick={handleSkipReturnToDeck}
-                className="px-2.5 py-1 bg-black/15 hover:bg-black/25 text-black rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
-                title="Skip winner & return their card back to the uncalled deck"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                Return to Deck
-              </button>
-            )}
-            <button
-              onClick={handleCloseWinner}
-              className="px-2.5 py-1 bg-black/15 hover:bg-black/25 text-black rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
-              title="Close Spotlight Winner"
-              aria-label="Close Spotlight Winner"
-            >
-              <X className="w-4 h-4" />
-              Close
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Main Content: 2D Spatial Floor Plan OR Groups Grid */}
       {projectorLayout === 'floorplan' ? (
         <FloorPlanCanvas
@@ -1188,8 +1197,10 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
               : { gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }),
             gap: `${gapPx}px`,
           }}
-          className={`flex-1 grid min-h-0 overflow-y-auto pr-0.5 ${
-            isZoomedBeyondFit ? 'content-start items-stretch' : 'h-full'
+          className={`flex-1 grid min-h-0 ${
+            isZoomedBeyondFit
+              ? 'overflow-y-auto pr-0.5 content-start items-stretch'
+              : 'overflow-hidden h-full'
           }`}
         >
           {groups.map((grp, idx) => {
@@ -1293,12 +1304,12 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
                           draggable
                           onDragStart={(e) => handleDragStart(e, st.id, grp.id)}
                           style={{ padding: `${rowPadY}px ${rowPadX}px` }}
-                          className={`rounded-xl shrink-0 flex items-center justify-between cursor-grab active:cursor-grabbing transition-all duration-100 ${
+                          className={`rounded-xl shrink-0 flex items-center justify-between cursor-grab active:cursor-grabbing border-2 transition-colors duration-75 ${
                             isHighlighted
-                              ? 'bg-amber-400 text-black border-2 border-yellow-100 ring-2 ring-amber-400/70 shadow-xl z-10'
+                              ? 'bg-amber-400 text-black border-yellow-100 ring-2 ring-amber-400/70 shadow-xl z-10'
                               : isDimmed
-                              ? 'bg-slate-950/60 border border-slate-800/60 opacity-40'
-                              : 'bg-slate-950 border border-slate-800'
+                              ? 'bg-slate-950/60 border-slate-800/60 opacity-40'
+                              : 'bg-slate-950 border-slate-800'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
@@ -1308,11 +1319,6 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
                                 isHighlighted ? 'text-black' : 'text-white'
                               }`}
                             >
-                              {isHighlighted && (
-                                <span className="shrink-0">
-                                  {isSpotlighting ? '🎯' : '🏆'}
-                                </span>
-                              )}
                               {isLocked && (
                                 <Lock
                                   style={{ width: `${iconBtnPx}px`, height: `${iconBtnPx}px` }}
@@ -1468,4 +1474,5 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = ({
       )}
     </div>
   );
-};
+});
+

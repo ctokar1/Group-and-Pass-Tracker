@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TIMER_STAGES, type TimerStageItem } from '../types/classroom';
 import { playProjectorChime } from '../components/ProjectorOverlay';
 
@@ -307,29 +307,55 @@ export function useClassroomTimer({
   const secs = secondsRemaining % 60;
   const formattedClock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
-  return {
-    timerMode,
-    stageIndex,
-    stages,
-    activeStage,
-    secondsRemaining,
-    totalPhaseSeconds,
-    minInput,
-    secInput,
-    timerRunning,
-    timerCompleted,
-    showInlineTimer,
-    formattedClock,
-    setShowInlineTimer,
-    setMinInputValue,
-    setSecInputValue,
-    blurTypedInputs,
-    startPauseTimer,
-    resetTimer,
-    adjustSeconds,
-    applyPresetSeconds,
-    switchTimerMode,
-    stepStage,
-    selectStage,
-  };
+  return useMemo(
+    () => ({
+      timerMode,
+      stageIndex,
+      stages,
+      activeStage,
+      secondsRemaining,
+      totalPhaseSeconds,
+      minInput,
+      secInput,
+      timerRunning,
+      timerCompleted,
+      showInlineTimer,
+      formattedClock,
+      setShowInlineTimer,
+      setMinInputValue,
+      setSecInputValue,
+      blurTypedInputs,
+      startPauseTimer,
+      resetTimer,
+      adjustSeconds,
+      applyPresetSeconds,
+      switchTimerMode,
+      stepStage,
+      selectStage,
+    }),
+    [
+      timerMode,
+      stageIndex,
+      stages,
+      activeStage,
+      secondsRemaining,
+      totalPhaseSeconds,
+      minInput,
+      secInput,
+      timerRunning,
+      timerCompleted,
+      showInlineTimer,
+      formattedClock,
+      setMinInputValue,
+      setSecInputValue,
+      blurTypedInputs,
+      startPauseTimer,
+      resetTimer,
+      adjustSeconds,
+      applyPresetSeconds,
+      switchTimerMode,
+      stepStage,
+      selectStage,
+    ]
+  );
 }

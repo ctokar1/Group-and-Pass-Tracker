@@ -4,6 +4,7 @@ import {
   Keyboard,
   LogOut,
   Monitor,
+  Pencil,
   PictureInPicture2,
   Plus,
   Settings,
@@ -22,6 +23,7 @@ interface HeaderBarProps {
   currentBellSlotLabel?: string | null;
   onSwitchSection: (sectionId: string) => void;
   onOpenAddSection: () => void;
+  onOpenEditSections: () => void;
   onOpenProjector: () => void;
   onOpenSpotlight: () => void;
   onOpenPopoutTimer: () => void;
@@ -42,6 +44,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   currentBellSlotLabel,
   onSwitchSection,
   onOpenAddSection,
+  onOpenEditSections,
   onOpenProjector,
   onOpenSpotlight,
   onOpenPopoutTimer,
@@ -100,6 +103,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </option>
               ))}
             </select>
+            <button
+              onClick={onOpenEditSections}
+              className="ml-1 p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+              title="Edit Class Names"
+              aria-label="Edit Class Names"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
             <button
               onClick={onOpenAddSection}
               className="ml-1 p-1.5 bg-slate-800 hover:bg-slate-700 text-amber-400 rounded-lg text-xs font-bold transition-colors cursor-pointer"

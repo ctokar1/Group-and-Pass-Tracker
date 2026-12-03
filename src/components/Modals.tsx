@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, Lock, Shuffle, X } from 'lucide-react';
+import { ArrowLeftRight, Lock, Pencil, Shuffle, X } from 'lucide-react';
 import {
   COLOR_DEFINITIONS,
   LIMITS,
@@ -301,6 +301,170 @@ export const AddSectionModal: React.FC<AddSectionModalProps> = ({ open, onCreate
             type="button"
             onClick={onClose}
             className="px-4 py-2.5 bg-slate-800 text-slate-300 font-bold text-xs rounded-xl border border-slate-700 cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+/* 3b. Edit Class Names Modal */
+interface EditClassNamesModalProps {
+  open: boolean;
+  sections: ClassSectionDoc[];
+  activeSectionId: string;
+  onSaveRenames: (updates: Array<{ sectionId: string; name: string }>) => Promise<void>;
+  onClose: () => void;
+}
+
+export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
+  open,
+  sections,
+  activeSectionId,
+  onSaveRenames,
+  onClose,
+}) => {
+  const [draftNames, setDraftNames] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const initial: Record<string, string> = {};
+    sections.forEach((sec) => {
+      initial[sec.id] = sec.name;
+    });
+    setDraftNames(initial);
+  }, [open, sections]);
+
+  if (!open) return null;
+
+  const updatesToSave = sections
+    .map((sec) => ({
+      sectionId: sec.id,
+      name: (draftNames[sec.id] ?? sec.name).trim().slice(0, LIMITS.SECTION_NAME_MAX),
+      original: sec.name.trim(),
+    }))
+    .filter((item) => item.name !== item.original);
+
+  const hasBlankName = sections.some(
+    (sec) => !(draftNames[sec.id] ?? sec.name).trim()
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving || hasBlankName) return;
+    if (updatesToSave.length === 0) {
+      onClose();
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSaveRenames(
+        updatesToSave.map(({ sectionId, name }) => ({ sectionId, name }))
+      );
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h3 className="font-black text-lg text-white flex items-center gap-2">
+              <Pencil className="w-4 h-4 text-amber-400" />
+              Edit Class Names
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Rename any class period below. Changes sync across rosters, projector view, and schedules.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-white cursor-pointer"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+          {sections.map((sec, idx) => {
+            const isCurrent = sec.id === activeSectionId;
+            const currentValue = draftNames[sec.id] ?? sec.name;
+            const isEmpty = !currentValue.trim();
+            return (
+              <div
+                key={sec.id}
+                className={`p-3 rounded-2xl border transition-colors ${
+                  isCurrent
+                    ? 'bg-slate-950 border-amber-400/50'
+                    : 'bg-slate-950/70 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor={`edit-class-name-${sec.id}`}
+                    className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400"
+                  >
+                    Class {idx + 1}
+                  </label>
+                  {isCurrent && (
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30">
+                      Current Period
+                    </span>
+                  )}
+                </div>
+                <input
+                  id={`edit-class-name-${sec.id}`}
+                  type="text"
+                  value={currentValue}
+                  onChange={(e) =>
+                    setDraftNames((prev) => ({
+                      ...prev,
+                      [sec.id]: e.target.value,
+                    }))
+                  }
+                  maxLength={LIMITS.SECTION_NAME_MAX}
+                  autoFocus={isCurrent || (sections.length === 1 && idx === 0)}
+                  placeholder="Enter class name..."
+                  className={`w-full bg-slate-900 border rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 ${
+                    isEmpty ? 'border-rose-500' : 'border-slate-700'
+                  }`}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex gap-2 pt-1">
+          <button
+            type="submit"
+            disabled={saving || hasBlankName || updatesToSave.length === 0}
+            className="flex-1 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-extrabold text-xs rounded-xl cursor-pointer transition-colors"
+          >
+            {saving
+              ? 'Saving...'
+              : updatesToSave.length > 0
+              ? `Save ${updatesToSave.length} Change${updatesToSave.length === 1 ? '' : 's'}`
+              : 'Save Class Names'}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl border border-slate-700 cursor-pointer"
           >
             Cancel
           </button>

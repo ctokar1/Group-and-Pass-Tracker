@@ -53,6 +53,7 @@ import {
 } from './lib/grouping';
 import { evaluateBellSchedule } from './lib/bellSchedule';
 import {
+  LIMITS,
   WORKSPACE_ID,
   type ActiveTab,
   type AppSettings,
@@ -82,6 +83,7 @@ import {
 } from './components/ProjectorOverlay';
 import {
   AddSectionModal,
+  EditClassNamesModal,
   ProjectorRulesModal,
   QuickMoveModal,
   ResetPassesModal,
@@ -113,6 +115,11 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceDoc | null>(null);
   const [sections, setSections] = useState<ClassSectionDoc[]>([]);
   const [students, setStudents] = useState<StudentDoc[]>([]);
+  const studentsCacheRef = useRef<Record<string, StudentDoc[]>>({});
+  const [optimisticSectionPatches, setOptimisticSectionPatches] = useState<
+    Record<string, Partial<ClassSectionDoc>>
+  >({});
+  const optimisticSeqRef = useRef<Record<string, number>>({});
   const [passLogs, setPassLogs] = useState<PassLogDoc[]>([]);
   const [syncing, setSyncing] = useState(false);
 
@@ -138,6 +145,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [addSectionOpen, setAddSectionOpen] = useState(false);
+  const [editClassesOpen, setEditClassesOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
   const [editingLog, setEditingLog] = useState<PassLogDoc | null>(null);
@@ -268,24 +276,42 @@ export default function App() {
     };
   }, [authReady, user, isAuthorized, teacherEmail]);
 
-  const activeSection = useMemo(() => {
-    if (sections.length === 0) return undefined;
-    const match = workspace?.activeSectionId
-      ? sections.find((s) => s.id === workspace.activeSectionId)
-      : undefined;
-    return match || sections[0];
-  }, [sections, workspace]);
+  const mergedSections = useMemo(
+    () =>
+      sections.map((sec) => {
+        const optPatch = optimisticSectionPatches[sec.id];
+        return optPatch ? { ...sec, ...optPatch } : sec;
+      }),
+    [sections, optimisticSectionPatches]
+  );
 
-  // Subscribe to students of the active section
+  const activeSection = useMemo(() => {
+    if (mergedSections.length === 0) return undefined;
+    const match = workspace?.activeSectionId
+      ? mergedSections.find((s) => s.id === workspace.activeSectionId)
+      : undefined;
+    return match || mergedSections[0];
+  }, [mergedSections, workspace]);
+
+  // Subscribe to students of the active section (using per-section cache to avoid empty-state flicker on switch)
   useEffect(() => {
     if (!workspaceReady || !activeSection?.id) {
       setStudents([]);
       return;
     }
 
+    const secId = activeSection.id;
+    const cached = studentsCacheRef.current[secId];
+    if (cached) {
+      setStudents(cached);
+    }
+
     const unsub = subscribeStudents(
-      activeSection.id,
-      (list) => setStudents(list),
+      secId,
+      (list) => {
+        studentsCacheRef.current[secId] = list;
+        setStudents(list);
+      },
       (err) => setFatalError(err)
     );
     return () => unsub();
@@ -366,8 +392,8 @@ export default function App() {
   }, [workspaceReady]);
 
   const bellEvaluation = useMemo(
-    () => evaluateBellSchedule(nowMs, activeSection?.id, sections, appSettings),
-    [nowMs, activeSection?.id, sections, appSettings]
+    () => evaluateBellSchedule(nowMs, activeSection?.id, mergedSections, appSettings),
+    [nowMs, activeSection?.id, mergedSections, appSettings]
   );
 
   // Overdue pass subtle audio chime alert
@@ -445,7 +471,7 @@ export default function App() {
     showToast,
   ]);
 
-  const withSync = async (fn: () => Promise<void>) => {
+  const withSync = useCallback(async (fn: () => Promise<void>) => {
     setSyncing(true);
     try {
       await fn();
@@ -456,7 +482,35 @@ export default function App() {
     } finally {
       setSyncing(false);
     }
-  };
+  }, [showToast]);
+
+  const applyOptimisticSectionUpdate = useCallback(
+    async (
+      sectionId: string,
+      patch: Partial<ClassSectionDoc>,
+      persistFn: () => Promise<void>
+    ) => {
+      const nextSeq = (optimisticSeqRef.current[sectionId] || 0) + 1;
+      optimisticSeqRef.current[sectionId] = nextSeq;
+      setOptimisticSectionPatches((prev) => ({
+        ...prev,
+        [sectionId]: { ...(prev[sectionId] || {}), ...patch },
+      }));
+      try {
+        await withSync(persistFn);
+      } finally {
+        if (optimisticSeqRef.current[sectionId] === nextSeq) {
+          setOptimisticSectionPatches((prev) => {
+            if (!prev[sectionId]) return prev;
+            const next = { ...prev };
+            delete next[sectionId];
+            return next;
+          });
+        }
+      }
+    },
+    [withSync]
+  );
 
   // Handlers defined before early returns aren't strictly needed except for keyboard shortcut ref
   const shortcutHandlersRef = useRef<{
@@ -477,6 +531,7 @@ export default function App() {
     const anyBlockingModal =
       settingsOpen ||
       addSectionOpen ||
+      editClassesOpen ||
       resetModalOpen ||
       clearHistoryOpen ||
       Boolean(editingLog) ||
@@ -568,6 +623,7 @@ export default function App() {
     shortcutsOpen,
     settingsOpen,
     addSectionOpen,
+    editClassesOpen,
     resetModalOpen,
     clearHistoryOpen,
     editingLog,
@@ -577,6 +633,72 @@ export default function App() {
     passBoardModalOpen,
     timerPopoutOpen,
   ]);
+
+  // Ref-backed stable callbacks for ProjectorOverlay so 1s clock ticks never re-render Projector View
+  const projectorCallbacksRef = useRef<{
+    onOpenPopoutTimer: () => void;
+    onUpdateSpotlightDeck: (patch: { spotlightCalledIds?: string[]; spotlightDeckMode?: boolean }) => Promise<void>;
+    onReshuffle: () => void;
+    onRotateRoles: () => void;
+    onClearRoles: () => void;
+    onRemoveStudentRole: (groupId: string, studentId: string) => void;
+    onToggleLockStudent: (groupId: string, studentId: string) => void;
+    onAdjustGroupPoints: (groupId: string, delta: number) => void;
+    onSaveFloorPlan: (layout: FloorPlanLayout) => Promise<void>;
+    onMoveStudent: (studentId: string, fromGroupId: string, toGroupId: string) => void;
+    onRemoveAbsentFromGroups: (student: StudentDoc) => Promise<void>;
+    onRestorePresentStudent: (student: StudentDoc) => Promise<void>;
+    onSpotlightWinnerToast: (winner: SpotlightWinnerInfo | null) => void;
+  }>({
+    onOpenPopoutTimer: () => {},
+    onUpdateSpotlightDeck: async () => {},
+    onReshuffle: () => {},
+    onRotateRoles: () => {},
+    onClearRoles: () => {},
+    onRemoveStudentRole: () => {},
+    onToggleLockStudent: () => {},
+    onAdjustGroupPoints: () => {},
+    onSaveFloorPlan: async () => {},
+    onMoveStudent: () => {},
+    onRemoveAbsentFromGroups: async () => {},
+    onRestorePresentStudent: async () => {},
+    onSpotlightWinnerToast: () => {},
+  });
+
+  const stableProjectorHandlers = useMemo(
+    () => ({
+      onOpenPopoutTimer: () => projectorCallbacksRef.current.onOpenPopoutTimer(),
+      onSpotlightWinner: (w: SpotlightWinnerInfo | null) =>
+        projectorCallbacksRef.current.onSpotlightWinnerToast(w),
+      onUpdateSpotlightDeck: (patch: { spotlightCalledIds?: string[]; spotlightDeckMode?: boolean }) =>
+        projectorCallbacksRef.current.onUpdateSpotlightDeck(patch),
+      onNotifyError: (msg: string) => showToast(msg, 'error'),
+      onClose: () => setProjectorOpen(false),
+      onOpenGroupRules: () => setProjectorRulesOpen(true),
+      onOpenSettings: () => setSettingsOpen(true),
+      onOpenShortcuts: () => setShortcutsOpen(true),
+      onReshuffle: () => projectorCallbacksRef.current.onReshuffle(),
+      onRotateRoles: () => projectorCallbacksRef.current.onRotateRoles(),
+      onClearRoles: () => projectorCallbacksRef.current.onClearRoles(),
+      onRemoveStudentRole: (gid: string, sid: string) =>
+        projectorCallbacksRef.current.onRemoveStudentRole(gid, sid),
+      onToggleLockStudent: (gid: string, sid: string) =>
+        projectorCallbacksRef.current.onToggleLockStudent(gid, sid),
+      onAdjustGroupPoints: (gid: string, delta: number) =>
+        projectorCallbacksRef.current.onAdjustGroupPoints(gid, delta),
+      onSaveFloorPlan: (layout: FloorPlanLayout) =>
+        projectorCallbacksRef.current.onSaveFloorPlan(layout),
+      onMoveStudent: (sid: string, fromGid: string, toGid: string) =>
+        projectorCallbacksRef.current.onMoveStudent(sid, fromGid, toGid),
+      onOpenQuickMove: (studentId: string, currentGroupId: string) =>
+        setQuickMoveTarget({ studentId, currentGroupId }),
+      onRemoveAbsentFromGroups: (st: StudentDoc) =>
+        projectorCallbacksRef.current.onRemoveAbsentFromGroups(st),
+      onRestorePresentStudent: (st: StudentDoc) =>
+        projectorCallbacksRef.current.onRestorePresentStudent(st),
+    }),
+    [showToast]
+  );
 
   if (!authReady || !user || !isAuthorized) {
     return <AuthGate authReady={authReady} user={user} isAuthorized={isAuthorized} />;
@@ -639,12 +761,40 @@ export default function App() {
     });
   };
 
-  const handleRenameSection = async (newName: string) => {
-    if (!activeSection) return;
-    await withSync(async () => {
-      await renameSection(activeSection.id, newName, teacherEmail);
-      showToast(`Section renamed to ${newName}`);
+  const handleRenameSection = async (newName: string, targetSectionId?: string) => {
+    const targetId = targetSectionId || activeSection?.id;
+    if (!targetId) return;
+    const cleanName = newName.trim().slice(0, LIMITS.SECTION_NAME_MAX);
+    if (!cleanName) return;
+    await applyOptimisticSectionUpdate(targetId, { name: cleanName }, async () => {
+      await renameSection(targetId, cleanName, teacherEmail);
+      showToast(`Class renamed to ${cleanName}`);
     });
+  };
+
+  const handleSaveSectionRenames = async (
+    updates: Array<{ sectionId: string; name: string }>
+  ) => {
+    const validUpdates = updates
+      .map((u) => ({
+        sectionId: u.sectionId,
+        name: u.name.trim().slice(0, LIMITS.SECTION_NAME_MAX),
+      }))
+      .filter((u) => u.name.length > 0);
+    if (validUpdates.length === 0) return;
+
+    await Promise.all(
+      validUpdates.map((u) =>
+        applyOptimisticSectionUpdate(u.sectionId, { name: u.name }, () =>
+          renameSection(u.sectionId, u.name, teacherEmail)
+        )
+      )
+    );
+    showToast(
+      validUpdates.length === 1
+        ? `Class renamed to ${validUpdates[0].name}`
+        : `Updated ${validUpdates.length} class names`
+    );
   };
 
   const handleDeleteSection = async () => {
@@ -723,16 +873,20 @@ export default function App() {
         avoidRecentPairs: appSettings.avoidRecentPairs,
       }
     );
-    void withSync(async () => {
-      await updateSectionGroups(
-        activeSection.id,
-        nextGroups,
-        teacherEmail,
-        nextRecentPairKeys
-      );
-      setSpotlightWinner(null);
-      showToast('Shuffled color groups!');
-    });
+    setSpotlightWinner(null);
+    void applyOptimisticSectionUpdate(
+      activeSection.id,
+      { groups: nextGroups, recentPairKeys: nextRecentPairKeys },
+      async () => {
+        await updateSectionGroups(
+          activeSection.id,
+          nextGroups,
+          teacherEmail,
+          nextRecentPairKeys
+        );
+        showToast('Shuffled color groups!');
+      }
+    );
   };
 
   const handleRotateRoles = () => {
@@ -741,7 +895,7 @@ export default function App() {
       return;
     }
     const nextGroups = rotateGroupRoles(activeSection.groups);
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
       showToast('Rotated classroom roles!');
     });
@@ -750,7 +904,7 @@ export default function App() {
   const handleClearRoles = () => {
     if (!activeSection || !activeSection.groups || activeSection.groups.length === 0) return;
     const nextGroups = clearGroupRoles(activeSection.groups);
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
       showToast('Removed classroom roles from all tables');
     });
@@ -764,7 +918,7 @@ export default function App() {
       delete nextRoles[studentId];
       return { ...g, roles: nextRoles };
     });
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
     });
   };
@@ -779,7 +933,7 @@ export default function App() {
         : [...locked, studentId];
       return { ...g, lockedStudentIds: nextLocked };
     });
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
     });
   };
@@ -791,7 +945,7 @@ export default function App() {
         ? { ...g, points: Math.max(-999, Math.min(999, (g.points || 0) + delta)) }
         : g
     );
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
     });
   };
@@ -799,7 +953,7 @@ export default function App() {
   const handleResetAllGroupPoints = () => {
     if (!activeSection || activeSection.groups.length === 0) return;
     const nextGroups = activeSection.groups.map((g) => ({ ...g, points: 0 }));
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
       showToast('Reset all table points to 0');
     });
@@ -807,9 +961,8 @@ export default function App() {
 
   const handleSaveFloorPlan = async (layout: FloorPlanLayout) => {
     if (!activeSection) return;
-    await withSync(async () => {
+    await applyOptimisticSectionUpdate(activeSection.id, { floorPlan: layout }, async () => {
       await updateSectionFloorPlan(activeSection.id, layout, teacherEmail);
-      showToast('Saved 2D classroom floor plan');
     });
   };
 
@@ -859,7 +1012,7 @@ export default function App() {
     spotlightDeckMode?: boolean;
   }) => {
     if (!activeSection) return;
-    await withSync(async () => {
+    await applyOptimisticSectionUpdate(activeSection.id, patch, async () => {
       await updateSectionSpotlightDeck(activeSection.id, patch, teacherEmail);
     });
   };
@@ -882,7 +1035,7 @@ export default function App() {
       }
       return g;
     });
-    void withSync(async () => {
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
     });
   };
@@ -1254,16 +1407,20 @@ export default function App() {
 
   const handleRemoveAbsentFromProjector = async (student: StudentDoc) => {
     if (!activeSection) return;
-    await withSync(async () => {
+    const nextGroups = activeSection.groups.map((g) => ({
+      ...g,
+      studentIds: g.studentIds.filter((id) => id !== student.id),
+    }));
+    if (spotlightWinner?.studentId === student.id) {
+      setSpotlightWinner(null);
+    }
+    await applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await markStudentAbsentAndRemoveFromGroups(
         activeSection.id,
         student.id,
         activeSection.groups,
         teacherEmail
       );
-      if (spotlightWinner?.studentId === student.id) {
-        setSpotlightWinner(null);
-      }
       showToast(`${student.name} marked absent & removed from groups`);
     });
   };
@@ -1274,6 +1431,27 @@ export default function App() {
       await toggleStudentAttendance(activeSection.id, student.id, true, teacherEmail, 'present');
       showToast(`Marked ${student.name} present`);
     });
+  };
+
+  projectorCallbacksRef.current = {
+    onOpenPopoutTimer: handleOpenPopoutTimer,
+    onUpdateSpotlightDeck: handleUpdateSpotlightDeck,
+    onReshuffle: handleGenerateGroups,
+    onRotateRoles: handleRotateRoles,
+    onClearRoles: handleClearRoles,
+    onRemoveStudentRole: handleRemoveStudentRole,
+    onToggleLockStudent: handleToggleLockStudent,
+    onAdjustGroupPoints: handleAdjustGroupPoints,
+    onSaveFloorPlan: handleSaveFloorPlan,
+    onMoveStudent: handleMoveStudent,
+    onRemoveAbsentFromGroups: handleRemoveAbsentFromProjector,
+    onRestorePresentStudent: handleRestorePresentStudent,
+    onSpotlightWinnerToast: (winner: SpotlightWinnerInfo | null) => {
+      setSpotlightWinner(winner);
+      if (winner && !projectorOpen) {
+        showToast(`Spotlight: ${winner.studentName}!`);
+      }
+    },
   };
 
   const handleSaveEditedLog = async (
@@ -1453,7 +1631,7 @@ export default function App() {
       <>
         <PassMonitorBoard
           section={activeSection}
-          sections={sections}
+          sections={mergedSections}
           students={students}
           standalone
           maxPasses={appSettings.maxQuarterPasses}
@@ -1490,7 +1668,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
       <HeaderBar
-        sections={sections}
+        sections={mergedSections}
         activeSectionId={activeSection?.id || ''}
         teacherEmail={teacherEmail}
         syncing={syncing}
@@ -1499,6 +1677,7 @@ export default function App() {
         currentBellSlotLabel={bellEvaluation.currentSlotLabel}
         onSwitchSection={handleSwitchSection}
         onOpenAddSection={() => setAddSectionOpen(true)}
+        onOpenEditSections={() => setEditClassesOpen(true)}
         onOpenProjector={() => setProjectorOpen(true)}
         onOpenSpotlight={handleOpenSpotlight}
         onOpenPopoutTimer={handleOpenPopoutTimer}
@@ -1567,6 +1746,7 @@ export default function App() {
             onUpdatePairRules={handleUpdatePairRules}
             onGenerateGroups={handleGenerateGroups}
             onRenameSection={handleRenameSection}
+            onOpenEditClasses={() => setEditClassesOpen(true)}
             onDeleteSection={handleDeleteSection}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
@@ -1625,32 +1805,25 @@ export default function App() {
         fistToFiveTrigger={fistToFiveTrigger}
         timerSoundEnabled={appSettings.timerSoundEnabled}
         timer={classroomTimer}
-        onOpenPopoutTimer={handleOpenPopoutTimer}
-        onSpotlightWinner={(winner) => {
-          setSpotlightWinner(winner);
-          if (winner) {
-            showToast(`Spotlight: ${winner.studentName}!`);
-          }
-        }}
-        onUpdateSpotlightDeck={handleUpdateSpotlightDeck}
-        onNotifyError={(msg) => showToast(msg, 'error')}
-        onClose={() => setProjectorOpen(false)}
-        onOpenGroupRules={() => setProjectorRulesOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
-        onReshuffle={handleGenerateGroups}
-        onRotateRoles={handleRotateRoles}
-        onClearRoles={handleClearRoles}
-        onRemoveStudentRole={handleRemoveStudentRole}
-        onToggleLockStudent={handleToggleLockStudent}
-        onAdjustGroupPoints={handleAdjustGroupPoints}
-        onSaveFloorPlan={handleSaveFloorPlan}
-        onMoveStudent={handleMoveStudent}
-        onOpenQuickMove={(studentId, currentGroupId) =>
-          setQuickMoveTarget({ studentId, currentGroupId })
-        }
-        onRemoveAbsentFromGroups={handleRemoveAbsentFromProjector}
-        onRestorePresentStudent={handleRestorePresentStudent}
+        onOpenPopoutTimer={stableProjectorHandlers.onOpenPopoutTimer}
+        onSpotlightWinner={stableProjectorHandlers.onSpotlightWinner}
+        onUpdateSpotlightDeck={stableProjectorHandlers.onUpdateSpotlightDeck}
+        onNotifyError={stableProjectorHandlers.onNotifyError}
+        onClose={stableProjectorHandlers.onClose}
+        onOpenGroupRules={stableProjectorHandlers.onOpenGroupRules}
+        onOpenSettings={stableProjectorHandlers.onOpenSettings}
+        onOpenShortcuts={stableProjectorHandlers.onOpenShortcuts}
+        onReshuffle={stableProjectorHandlers.onReshuffle}
+        onRotateRoles={stableProjectorHandlers.onRotateRoles}
+        onClearRoles={stableProjectorHandlers.onClearRoles}
+        onRemoveStudentRole={stableProjectorHandlers.onRemoveStudentRole}
+        onToggleLockStudent={stableProjectorHandlers.onToggleLockStudent}
+        onAdjustGroupPoints={stableProjectorHandlers.onAdjustGroupPoints}
+        onSaveFloorPlan={stableProjectorHandlers.onSaveFloorPlan}
+        onMoveStudent={stableProjectorHandlers.onMoveStudent}
+        onOpenQuickMove={stableProjectorHandlers.onOpenQuickMove}
+        onRemoveAbsentFromGroups={stableProjectorHandlers.onRemoveAbsentFromGroups}
+        onRestorePresentStudent={stableProjectorHandlers.onRestorePresentStudent}
       />
 
       {/* Large Animated Pop-Out Timer Overlay */}
@@ -1780,6 +1953,14 @@ export default function App() {
         onClose={() => setAddSectionOpen(false)}
       />
 
+      <EditClassNamesModal
+        open={editClassesOpen}
+        sections={mergedSections}
+        activeSectionId={activeSection?.id || ''}
+        onSaveRenames={handleSaveSectionRenames}
+        onClose={() => setEditClassesOpen(false)}
+      />
+
       <QuickMoveModal
         target={quickMoveTarget}
         section={activeSection}
@@ -1828,8 +2009,8 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         settings={appSettings}
-        sections={sections}
-        sectionsCount={sections.length}
+        sections={mergedSections}
+        sectionsCount={mergedSections.length}
         activeSectionName={activeSection?.name}
         onPreviewTheme={(theme) =>
           setPreviewTheme(theme === appSettings.theme ? null : theme)

@@ -4,6 +4,7 @@ import {
   Download,
   HeartHandshake,
   Lock,
+  Pencil,
   School,
   Shuffle,
   Sparkles,
@@ -34,6 +35,7 @@ interface GroupRulesTabProps {
   }) => Promise<void>;
   onGenerateGroups: () => void;
   onRenameSection: (newName: string) => Promise<void>;
+  onOpenEditClasses?: () => void;
   onDeleteSection: () => Promise<void>;
   onExportBackup: () => Promise<void>;
   onImportBackup: (file: File) => Promise<void>;
@@ -63,13 +65,18 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
   onUpdatePairRules,
   onGenerateGroups,
   onRenameSection,
+  onOpenEditClasses,
   onDeleteSection,
   onExportBackup,
   onImportBackup,
 }) => {
-  const [renameValue, setRenameValue] = useState('');
+  const [renameValue, setRenameValue] = useState(section?.name || '');
   const [studentAId, setStudentAId] = useState('');
   const [studentBId, setStudentBId] = useState('');
+
+  useEffect(() => {
+    setRenameValue(section?.name || '');
+  }, [section?.id, section?.name]);
 
   const sortedStudents = useMemo(
     () => [...students].sort((a, b) => a.name.localeCompare(b.name)),
@@ -91,12 +98,13 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
     }
   }, [sortedStudents, studentAId, studentBId, studentMap]);
 
+  const trimmedRename = renameValue.trim();
+  const renameUnchanged = !section || trimmedRename === section.name.trim();
+
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = renameValue.trim();
-    if (!trimmed) return;
-    await onRenameSection(trimmed);
-    setRenameValue('');
+    if (!trimmedRename || renameUnchanged) return;
+    await onRenameSection(trimmedRename);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -410,10 +418,22 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
       {/* Section & Data Management Row */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h2 className="font-extrabold text-base text-white flex items-center gap-2">
-            <School className="w-4 h-4 text-amber-400" />
-            Section Period Management
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-extrabold text-base text-white flex items-center gap-2">
+              <School className="w-4 h-4 text-amber-400" />
+              Section Period Management
+            </h2>
+            {onOpenEditClasses && (
+              <button
+                type="button"
+                onClick={onOpenEditClasses}
+                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-lg border border-slate-700 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Pencil className="w-3 h-3" />
+                Edit All Classes
+              </button>
+            )}
+          </div>
           <div className="space-y-3">
             <form onSubmit={handleRenameSubmit} className="flex items-center gap-2">
               <input
@@ -426,10 +446,10 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
               />
               <button
                 type="submit"
-                disabled={!renameValue.trim()}
-                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-amber-300 font-bold text-xs rounded-xl border border-slate-700 whitespace-nowrap cursor-pointer"
+                disabled={!trimmedRename || renameUnchanged}
+                className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 disabled:opacity-60 text-black font-extrabold text-xs rounded-xl border border-transparent disabled:border-slate-700 whitespace-nowrap cursor-pointer transition-colors"
               >
-                Rename
+                Save Name
               </button>
             </form>
             <button
