@@ -8,6 +8,7 @@ import {
   ExternalLink,
   ListOrdered,
   Lock,
+  Maximize2,
   Monitor,
   Plus,
   QrCode,
@@ -20,8 +21,10 @@ import {
 import {
   MAX_QUARTER_PASSES,
   PASS_DESTINATIONS,
+  PASS_STOPLIGHT_OPTIONS,
   type ClassSectionDoc,
   type PassDestination,
+  type PassStoplightStatus,
   type StudentDoc,
 } from '../types/classroom';
 import { type DeadZoneStatus, formatCountdownMMSS } from '../lib/bellSchedule';
@@ -45,6 +48,8 @@ interface PassMonitorBoardProps {
   onClearQueue: () => Promise<void>;
   onIssuePass: (student: StudentDoc, destination: PassDestination) => Promise<void>;
   onReturnStudent: (student: StudentDoc) => Promise<void>;
+  onUpdatePassStoplight?: (status: PassStoplightStatus) => Promise<void>;
+  onOpenFullScreenPass?: () => void;
   onClose?: () => void;
   standaloneUrl?: string;
 }
@@ -67,6 +72,8 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
   onClearQueue,
   onIssuePass,
   onReturnStudent,
+  onUpdatePassStoplight,
+  onOpenFullScreenPass,
   onClose,
   standaloneUrl,
 }) => {
@@ -88,7 +95,10 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
 
   const exemptSet = useMemo(() => new Set(exemptDestinations), [exemptDestinations]);
   const isSelectedExempt = exemptSet.has(kioskDestination);
-  const isDeadZoneLocked = Boolean(deadZone?.locked) && !isSelectedExempt;
+  const stoplightStatus: PassStoplightStatus = section?.passStoplight || 'green';
+  const isRedLightLocked = stoplightStatus === 'red' && !isSelectedExempt;
+  const isDeadZoneLocked =
+    (Boolean(deadZone?.locked) && !isSelectedExempt) || isRedLightLocked;
 
   const studentMap = useMemo(
     () => new Map(students.map((s) => [s.id, s])),
@@ -179,9 +189,11 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
       }
       if (isDeadZoneLocked) {
         showTempFeedback(
-          `Locked during ${deadZone?.reason || 'dead zone'} (${formatCountdownMMSS(
-            deadZone?.unlockCountdownSeconds || 0
-          )})`
+          isRedLightLocked
+            ? 'No passes right now (Red Light).'
+            : `Locked during ${deadZone?.reason || 'dead zone'} (${formatCountdownMMSS(
+                deadZone?.unlockCountdownSeconds || 0
+              )})`
         );
         return;
       }
@@ -315,6 +327,17 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
               Separate Window
             </a>
           )}
+          {onOpenFullScreenPass && (
+            <button
+              type="button"
+              onClick={onOpenFullScreenPass}
+              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-black font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              title="Open Full Screen Hall Pass & Stoplight Display"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              Full Screen
+            </button>
+          )}
           {standalone && (
             <a
               href={window.location.pathname}
@@ -333,6 +356,57 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Stoplight Status & Quick Toggle */}
+      <div
+        className={`rounded-2xl px-4 py-2.5 border-2 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+          stoplightStatus === 'red'
+            ? 'bg-rose-950/50 border-rose-500'
+            : stoplightStatus === 'yellow'
+            ? 'bg-amber-950/40 border-amber-400'
+            : 'bg-emerald-950/30 border-emerald-500/70'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`w-3.5 h-3.5 rounded-full shrink-0 ${
+              stoplightStatus === 'red'
+                ? 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.9)]'
+                : stoplightStatus === 'yellow'
+                ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.9)]'
+                : 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+            }`}
+          />
+          <span className="text-xs sm:text-sm font-black text-white">
+            {PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplightStatus)?.ruleTitle}
+          </span>
+        </div>
+        {onUpdatePassStoplight && (
+          <div className="flex items-center gap-1">
+            {[...PASS_STOPLIGHT_OPTIONS].reverse().map((opt) => {
+              const active = stoplightStatus === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => void onUpdatePassStoplight(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-colors ${
+                    active
+                      ? opt.id === 'green'
+                        ? 'bg-emerald-400 text-black border-emerald-300'
+                        : opt.id === 'yellow'
+                        ? 'bg-amber-400 text-black border-amber-300'
+                        : 'bg-rose-500 text-white border-rose-400'
+                      : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Dead Zone Lockout Notice */}

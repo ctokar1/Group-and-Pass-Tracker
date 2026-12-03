@@ -39,6 +39,7 @@ import {
   updateSectionGroups,
   updateSectionPairRules,
   updateSectionPassQueue,
+  updateSectionPassStoplight,
   updateSectionSettings,
   updateSectionSpotlightDeck,
   updateStudentBadgeCode,
@@ -54,6 +55,7 @@ import {
 import { evaluateBellSchedule } from './lib/bellSchedule';
 import {
   LIMITS,
+  PASS_STOPLIGHT_OPTIONS,
   WORKSPACE_ID,
   type ActiveTab,
   type AppSettings,
@@ -63,6 +65,7 @@ import {
   type PassAction,
   type PassDestination,
   type PassLogDoc,
+  type PassStoplightStatus,
   type StudentDoc,
   type ThemeId,
   type ToastMessage,
@@ -76,6 +79,7 @@ import { GroupRulesTab } from './components/GroupRulesTab';
 import { HallPassesTab } from './components/HallPassesTab';
 import { PassHistoryTab } from './components/PassHistoryTab';
 import { PassMonitorBoard } from './components/PassMonitorBoard';
+import { FullScreenPassDisplay } from './components/FullScreenPassDisplay';
 import {
   playProjectorChime,
   ProjectorOverlay,
@@ -150,6 +154,7 @@ export default function App() {
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
   const [editingLog, setEditingLog] = useState<PassLogDoc | null>(null);
   const [passBoardModalOpen, setPassBoardModalOpen] = useState(false);
+  const [fullScreenPassOpen, setFullScreenPassOpen] = useState(false);
   const [pipContainer, setPipContainer] = useState<HTMLElement | null>(null);
   const pipWindowRef = useRef<Window | null>(null);
   const [timerPopoutOpen, setTimerPopoutOpen] = useState(false);
@@ -538,7 +543,8 @@ export default function App() {
       Boolean(historyTarget) ||
       Boolean(quickMoveTarget) ||
       projectorRulesOpen ||
-      passBoardModalOpen;
+      passBoardModalOpen ||
+      fullScreenPassOpen;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -631,6 +637,7 @@ export default function App() {
     quickMoveTarget,
     projectorRulesOpen,
     passBoardModalOpen,
+    fullScreenPassOpen,
     timerPopoutOpen,
   ]);
 
@@ -1248,6 +1255,23 @@ export default function App() {
     });
   };
 
+  const handleUpdatePassStoplight = async (status: PassStoplightStatus) => {
+    if (!activeSection) return;
+    const option = PASS_STOPLIGHT_OPTIONS.find((o) => o.id === status);
+    await applyOptimisticSectionUpdate(
+      activeSection.id,
+      { passStoplight: status },
+      async () => {
+        await updateSectionPassStoplight(activeSection.id, status, teacherEmail);
+        showToast(
+          option
+            ? `Pass Stoplight: ${option.colorName} (${option.ruleTitle})`
+            : `Pass Stoplight set to ${status}`
+        );
+      }
+    );
+  };
+
   const handleOpenSpotlight = () => {
     if (!activeSection) return;
     const studentMap = new Map(students.map((s) => [s.id, s]));
@@ -1647,6 +1671,25 @@ export default function App() {
           onClearQueue={handleClearQueue}
           onIssuePass={handleIssuePass}
           onReturnStudent={handleReturnStudent}
+          onUpdatePassStoplight={handleUpdatePassStoplight}
+          onOpenFullScreenPass={() => setFullScreenPassOpen(true)}
+        />
+        <FullScreenPassDisplay
+          open={fullScreenPassOpen}
+          section={activeSection}
+          students={students}
+          maxPasses={appSettings.maxQuarterPasses}
+          maxConcurrentPasses={appSettings.maxConcurrentPasses}
+          warnPassAlertMinutes={appSettings.warnPassAlertMinutes}
+          longPassAlertMinutes={appSettings.longPassAlertMinutes}
+          deadZone={bellEvaluation.deadZone}
+          onUpdatePassStoplight={handleUpdatePassStoplight}
+          onIssuePass={handleIssuePass}
+          onReturnStudent={handleReturnStudent}
+          onAddToQueue={handleAddToQueue}
+          onRemoveFromQueue={handleRemoveFromQueue}
+          onMoveQueueUp={handleMoveQueueUp}
+          onClose={() => setFullScreenPassOpen(false)}
         />
         <div className="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">
           {toasts.map((toast) => (
@@ -1772,6 +1815,8 @@ export default function App() {
             onMoveQueueUp={handleMoveQueueUp}
             onClearQueue={handleClearQueue}
             onOpenPassPopout={() => void handleOpenPassPopout()}
+            onOpenFullScreenPass={() => setFullScreenPassOpen(true)}
+            onUpdatePassStoplight={handleUpdatePassStoplight}
             onOpenResetModal={() => setResetModalOpen(true)}
             onViewFullHistory={() => handleTabChange('history')}
             onOpenStudentHistory={openStudentDocHistory}
@@ -1890,6 +1935,13 @@ export default function App() {
             onClearQueue={handleClearQueue}
             onIssuePass={handleIssuePass}
             onReturnStudent={handleReturnStudent}
+            onUpdatePassStoplight={handleUpdatePassStoplight}
+            onOpenFullScreenPass={() => {
+              pipWindowRef.current?.close();
+              pipWindowRef.current = null;
+              setPipContainer(null);
+              setFullScreenPassOpen(true);
+            }}
             standaloneUrl={standaloneBoardUrl}
             onClose={() => {
               pipWindowRef.current?.close();
@@ -1925,12 +1977,36 @@ export default function App() {
               onClearQueue={handleClearQueue}
               onIssuePass={handleIssuePass}
               onReturnStudent={handleReturnStudent}
+              onUpdatePassStoplight={handleUpdatePassStoplight}
+              onOpenFullScreenPass={() => {
+                setPassBoardModalOpen(false);
+                setFullScreenPassOpen(true);
+              }}
               standaloneUrl={standaloneBoardUrl}
               onClose={() => setPassBoardModalOpen(false)}
             />
           </div>
         </div>
       )}
+
+      {/* Full Screen Student-Friendly Hall Pass & Stoplight Display */}
+      <FullScreenPassDisplay
+        open={fullScreenPassOpen}
+        section={activeSection}
+        students={students}
+        maxPasses={appSettings.maxQuarterPasses}
+        maxConcurrentPasses={appSettings.maxConcurrentPasses}
+        warnPassAlertMinutes={appSettings.warnPassAlertMinutes}
+        longPassAlertMinutes={appSettings.longPassAlertMinutes}
+        deadZone={bellEvaluation.deadZone}
+        onUpdatePassStoplight={handleUpdatePassStoplight}
+        onIssuePass={handleIssuePass}
+        onReturnStudent={handleReturnStudent}
+        onAddToQueue={handleAddToQueue}
+        onRemoveFromQueue={handleRemoveFromQueue}
+        onMoveQueueUp={handleMoveQueueUp}
+        onClose={() => setFullScreenPassOpen(false)}
+      />
 
       <ProjectorRulesModal
         open={projectorRulesOpen}

@@ -105,6 +105,38 @@ export const PASS_DESTINATIONS: Array<{
   { id: 'Main Office', label: 'Main Office', shortLabel: 'Office', defaultExempt: false },
 ];
 
+export type PassStoplightStatus = 'green' | 'yellow' | 'red';
+
+export const PASS_STOPLIGHT_OPTIONS: Array<{
+  id: PassStoplightStatus;
+  colorName: string;
+  shortLabel: string;
+  ruleTitle: string;
+  ruleDescription: string;
+}> = [
+  {
+    id: 'red',
+    colorName: 'Red Light',
+    shortLabel: 'No Passes',
+    ruleTitle: 'No Passes',
+    ruleDescription: 'Hold all bathroom passes right now',
+  },
+  {
+    id: 'yellow',
+    colorName: 'Yellow Light',
+    shortLabel: 'Work Complete',
+    ruleTitle: 'Only If Work Is Complete',
+    ruleDescription: 'Passes allowed only if your work is complete',
+  },
+  {
+    id: 'green',
+    colorName: 'Green Light',
+    shortLabel: 'Passes Allowed',
+    ruleTitle: 'Bathroom Passes Allowed',
+    ruleDescription: 'You may take a pass when a slot is open',
+  },
+];
+
 export const CLASSROOM_ROLES = [
   'Facilitator',
   'Recorder',
@@ -338,6 +370,7 @@ export interface ClassSectionDoc {
   recentPairKeys?: string[];
   spotlightCalledIds?: string[];
   spotlightDeckMode?: boolean;
+  passStoplight?: PassStoplightStatus;
   createdBy: string;
   updatedBy: string;
   createdAt?: unknown;

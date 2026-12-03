@@ -32,6 +32,7 @@ import {
   type PassAction,
   type PassDestination,
   type PassLogDoc,
+  type PassStoplightStatus,
   type StudentDoc,
   type ThemeId,
   type TimerStageItem,
@@ -396,6 +397,7 @@ const VALID_SECTION_KEYS = new Set([
   'recentPairKeys',
   'spotlightCalledIds',
   'spotlightDeckMode',
+  'passStoplight',
   'createdBy',
   'updatedBy',
   'createdAt',
@@ -588,6 +590,15 @@ function sectionNeedsHeal(raw: Record<string, unknown>, sectionId: string): bool
   if ('spotlightDeckMode' in raw && typeof raw.spotlightDeckMode !== 'boolean') {
     return true;
   }
+  if (
+    'passStoplight' in raw &&
+    (typeof raw.passStoplight !== 'string' ||
+      (raw.passStoplight !== 'green' &&
+        raw.passStoplight !== 'yellow' &&
+        raw.passStoplight !== 'red'))
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -658,6 +669,13 @@ function buildCleanSectionPayload(
   }
   if (typeof raw.spotlightDeckMode === 'boolean') {
     out.spotlightDeckMode = raw.spotlightDeckMode;
+  }
+  if (
+    raw.passStoplight === 'green' ||
+    raw.passStoplight === 'yellow' ||
+    raw.passStoplight === 'red'
+  ) {
+    out.passStoplight = raw.passStoplight;
   }
 
   return out;
@@ -1282,6 +1300,21 @@ export async function updateSectionPassQueue(
   await updateSectionWithAutoHeal(
     sectionId,
     { passQueue: sanitizePassQueue(passQueue) },
+    email
+  );
+}
+
+export async function updateSectionPassStoplight(
+  sectionId: string,
+  passStoplight: PassStoplightStatus,
+  teacherEmail: string
+): Promise<void> {
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const safeStatus: PassStoplightStatus =
+    passStoplight === 'red' || passStoplight === 'yellow' ? passStoplight : 'green';
+  await updateSectionWithAutoHeal(
+    sectionId,
+    { passStoplight: safeStatus },
     email
   );
 }

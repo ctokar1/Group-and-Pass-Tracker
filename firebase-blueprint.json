@@ -121,6 +121,11 @@
           "type": "boolean",
           "description": "Whether Spotlight defaults to non-repeating Deck of Cards mode for this section."
         },
+        "passStoplight": {
+          "type": "string",
+          "description": "Classroom hall pass stoplight status (green, yellow, or red).",
+          "enum": ["green", "yellow", "red"]
+        },
         "createdBy": {
           "type": "string",
           "description": "Verified teacher email who created this section.",

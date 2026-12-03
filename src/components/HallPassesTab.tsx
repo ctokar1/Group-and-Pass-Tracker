@@ -9,6 +9,7 @@ import {
   ListOrdered,
   Lock,
   MapPin,
+  Maximize2,
   Minus,
   PictureInPicture2,
   Plus,
@@ -22,9 +23,11 @@ import {
 import {
   MAX_QUARTER_PASSES,
   PASS_DESTINATIONS,
+  PASS_STOPLIGHT_OPTIONS,
   type ClassSectionDoc,
   type PassDestination,
   type PassLogDoc,
+  type PassStoplightStatus,
   type StudentDoc,
 } from '../types/classroom';
 import { type DeadZoneStatus, formatCountdownMMSS } from '../lib/bellSchedule';
@@ -48,6 +51,8 @@ interface HallPassesTabProps {
   onMoveQueueUp: (studentId: string) => Promise<void>;
   onClearQueue: () => Promise<void>;
   onOpenPassPopout: () => void;
+  onOpenFullScreenPass: () => void;
+  onUpdatePassStoplight: (status: PassStoplightStatus) => Promise<void>;
   onOpenResetModal: () => void;
   onViewFullHistory: () => void;
   onOpenStudentHistory: (student: StudentDoc) => void;
@@ -89,6 +94,8 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
   onMoveQueueUp,
   onClearQueue,
   onOpenPassPopout,
+  onOpenFullScreenPass,
+  onUpdatePassStoplight,
   onOpenResetModal,
   onViewFullHistory,
   onOpenStudentHistory,
@@ -107,6 +114,7 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
 
   const exemptSet = useMemo(() => new Set(exemptDestinations), [exemptDestinations]);
   const isSelectedExempt = exemptSet.has(selectedDestination);
+  const stoplightStatus: PassStoplightStatus = section?.passStoplight || 'green';
   const isDeadZoneLocked = Boolean(deadZone?.locked) && !deadZoneOverride && !isSelectedExempt;
 
   const queryText = searchQuery.trim().toLowerCase();
@@ -196,6 +204,14 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
               />
             </div>
             <button
+              onClick={onOpenFullScreenPass}
+              className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-black font-black text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
+              title="Open student-friendly Full Screen Hall Pass & Stoplight Display"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              Full Screen Passes
+            </button>
+            <button
               onClick={onOpenPassPopout}
               className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
               title="Open pop-out Restroom Status, Queue & Door Kiosk window"
@@ -211,6 +227,48 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
               Reset All for Quarter
             </button>
           </div>
+        </div>
+
+        {/* Pass Stoplight Quick Control */}
+        <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-extrabold text-slate-300 mr-1">
+              🚦 Pass Stoplight:
+            </span>
+            {[...PASS_STOPLIGHT_OPTIONS].reverse().map((opt) => {
+              const active = stoplightStatus === opt.id;
+              const dotClass =
+                opt.id === 'green'
+                  ? 'bg-emerald-400'
+                  : opt.id === 'yellow'
+                  ? 'bg-amber-400'
+                  : 'bg-rose-500';
+              const activeBtnClass =
+                opt.id === 'green'
+                  ? 'bg-emerald-950/80 text-emerald-200 border-emerald-400'
+                  : opt.id === 'yellow'
+                  ? 'bg-amber-950/80 text-amber-200 border-amber-400'
+                  : 'bg-rose-950/80 text-rose-200 border-rose-500';
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => void onUpdatePassStoplight(opt.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-2 transition-colors cursor-pointer ${
+                    active
+                      ? activeBtnClass
+                      : 'bg-slate-950 hover:bg-slate-800 text-slate-400 border-slate-800'
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${dotClass}`} />
+                  <span>{opt.ruleTitle}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-xs text-slate-400 font-semibold">
+            {PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplightStatus)?.ruleDescription}
+          </span>
         </div>
 
         {/* Destination Tag Selector */}

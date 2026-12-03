@@ -146,7 +146,7 @@ service cloud.firestore {
           'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount',
           'forceExactCount', 'groups', 'passQueue', 'floorPlan',
           'keepApartPairs', 'pairTogetherPairs', 'recentPairKeys',
-          'spotlightCalledIds', 'spotlightDeckMode',
+          'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
           'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.id == sectionId
@@ -187,6 +187,7 @@ service cloud.firestore {
           && (data.spotlightCalledIds.size() == 0 || isValidId(data.spotlightCalledIds[0]))
         ))
         && (!('spotlightDeckMode' in data) || data.spotlightDeckMode is bool)
+        && (!('passStoplight' in data) || (data.passStoplight is string && data.passStoplight in ['green', 'yellow', 'red']))
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 256
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 256
         && data.updatedBy == request.auth.token.email.lower()
@@ -338,10 +339,11 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['spotlightCalledIds', 'updatedBy', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['spotlightDeckMode', 'updatedBy', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['spotlightCalledIds', 'spotlightDeckMode', 'updatedBy', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['passStoplight', 'updatedBy', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'order', 'quickSize', 'quickCount', 'forceExactCount',
               'groups', 'passQueue', 'floorPlan', 'keepApartPairs', 'pairTogetherPairs',
-              'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode',
+              'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
               'updatedBy', 'updatedAt'
             ]) ||
             (
@@ -349,7 +351,7 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount', 'forceExactCount',
                 'groups', 'passQueue', 'floorPlan', 'keepApartPairs', 'pairTogetherPairs',
-                'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode',
+                'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
                 'createdBy', 'createdAt', 'updatedBy', 'updatedAt',
                 'settings', 'students', 'roster', 'recentPairs', 'spotlightPool', 'theme', 'maxPasses'
               ])
