@@ -6,17 +6,21 @@ import {
   Clock,
   ListOrdered,
   Lock,
+  MapPin,
   Maximize,
   Minimize,
   Minus,
   Plus,
   Search,
+  ShieldCheck,
+  Ticket,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
 import {
   MAX_QUARTER_PASSES,
+  PASS_DESTINATIONS,
   PASS_STOPLIGHT_OPTIONS,
   type ClassSectionDoc,
   type PassDestination,
@@ -34,6 +38,7 @@ interface FullScreenPassDisplayProps {
   maxConcurrentPasses?: number;
   warnPassAlertMinutes?: number;
   longPassAlertMinutes?: number;
+  exemptDestinations?: PassDestination[];
   deadZone?: DeadZoneStatus;
   onUpdatePassStoplight: (status: PassStoplightStatus) => Promise<void>;
   onUpdateMaxConcurrentPasses: (nextMax: number) => Promise<void>;
@@ -103,6 +108,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
   maxConcurrentPasses = 1,
   warnPassAlertMinutes = 5,
   longPassAlertMinutes = 8,
+  exemptDestinations = ['Nurse', 'Counselor'],
   deadZone,
   onUpdatePassStoplight,
   onUpdateMaxConcurrentPasses,
@@ -115,12 +121,14 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [selectedDestination, setSelectedDestination] = useState<PassDestination>('Restroom');
   const [queueSearch, setQueueSearch] = useState('');
   const [queuePickerId, setQueuePickerId] = useState('');
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
 
   useEffect(() => {
     if (!open) {
+      setSelectedDestination('Restroom');
       setQueueSearch('');
       setQueuePickerId('');
       return;
@@ -147,6 +155,11 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [open, onClose]);
+
+  const exemptSet = useMemo(() => new Set(exemptDestinations), [exemptDestinations]);
+  const isSelectedExempt = exemptSet.has(selectedDestination);
+  const selectedDestMeta =
+    PASS_DESTINATIONS.find((d) => d.id === selectedDestination) || PASS_DESTINATIONS[0];
 
   const studentMap = useMemo(
     () => new Map(students.map((s) => [s.id, s])),
@@ -179,35 +192,34 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
     [queuedStudents]
   );
 
-  const eligibleToQueue = useMemo(
+  const selectableStudents = useMemo(
     () =>
       sortedStudents.filter(
         (st) =>
           st.outTimestamp <= 0 &&
-          !queuedIdSet.has(st.id) &&
-          st.passesUsed < maxPasses
+          (st.passesUsed < maxPasses || isSelectedExempt)
       ),
-    [sortedStudents, queuedIdSet, maxPasses]
+    [sortedStudents, maxPasses, isSelectedExempt]
   );
 
-  const filteredEligibleToQueue = useMemo(() => {
+  const filteredSelectableStudents = useMemo(() => {
     const q = queueSearch.trim().toLowerCase();
-    if (!q) return eligibleToQueue;
-    return eligibleToQueue.filter(
+    if (!q) return selectableStudents;
+    return selectableStudents.filter(
       (st) =>
         st.name.toLowerCase().includes(q) ||
         (st.badgeCode && st.badgeCode.toLowerCase().includes(q))
     );
-  }, [eligibleToQueue, queueSearch]);
+  }, [selectableStudents, queueSearch]);
 
   useEffect(() => {
     if (
       queuePickerId &&
-      !filteredEligibleToQueue.some((st) => st.id === queuePickerId)
+      !filteredSelectableStudents.some((st) => st.id === queuePickerId)
     ) {
       setQueuePickerId('');
     }
-  }, [filteredEligibleToQueue, queuePickerId]);
+  }, [filteredSelectableStudents, queuePickerId]);
 
   if (!open) return null;
 
@@ -216,12 +228,26 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
     maxConcurrentPasses > 0 && currentlyOut.length >= maxConcurrentPasses;
   const isRedLight = stoplight === 'red';
   const isYellowLight = stoplight === 'yellow';
-  const isPausedByRule = isRedLight || Boolean(deadZone?.locked);
+  const isPausedByRule = (isRedLight || Boolean(deadZone?.locked)) && !isSelectedExempt;
   const canSendNext =
     !atOutLimit &&
     !isPausedByRule &&
     Boolean(queuedStudents[0]) &&
-    queuedStudents[0].passesUsed < maxPasses;
+    (queuedStudents[0].passesUsed < maxPasses || isSelectedExempt);
+
+  const activePickerStudent =
+    filteredSelectableStudents.find((st) => st.id === queuePickerId) ||
+    filteredSelectableStudents[0] ||
+    null;
+  const canDirectIssueSelected =
+    Boolean(activePickerStudent) &&
+    !atOutLimit &&
+    !isPausedByRule &&
+    ((activePickerStudent?.passesUsed ?? maxPasses) < maxPasses || isSelectedExempt);
+  const canJoinLineSelected =
+    Boolean(activePickerStudent) &&
+    !queuedIdSet.has(activePickerStudent!.id) &&
+    (activePickerStudent?.passesUsed ?? maxPasses) < maxPasses;
 
   const formattedClock = new Date(nowMs).toLocaleTimeString([], {
     hour: 'numeric',
@@ -385,8 +411,55 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
 
       {/* Main Split Stage: Left = Out & Queue | Right = Large Stoplight */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_410px] gap-4 sm:gap-5 p-4 sm:p-6 overflow-y-auto lg:overflow-hidden">
-        {/* LEFT COLUMN: Who Is Out & Who Is Next In Line */}
+        {/* LEFT COLUMN: Pass Purpose, Who Is Out & Who Is Next In Line */}
         <div className="flex flex-col gap-4 sm:gap-5 min-h-0">
+          {/* PASS DESTINATION SELECTOR BAR */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5 mr-1">
+                <MapPin className="w-4 h-4 text-amber-400" />
+                Pass For:
+              </span>
+              {PASS_DESTINATIONS.map((dest) => {
+                const active = selectedDestination === dest.id;
+                const exempt = exemptSet.has(dest.id);
+                return (
+                  <button
+                    key={dest.id}
+                    type="button"
+                    onClick={() => setSelectedDestination(dest.id)}
+                    aria-pressed={active}
+                    className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-black border flex items-center gap-1.5 transition-all cursor-pointer ${
+                      active
+                        ? 'bg-amber-400 text-black border-amber-300 shadow-lg'
+                        : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }`}
+                  >
+                    <span>{dest.label}</span>
+                    {exempt && (
+                      <span
+                        className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
+                          active
+                            ? 'bg-black/15 text-black'
+                            : 'bg-emerald-500/20 text-emerald-300'
+                        }`}
+                      >
+                        No Ticket
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isSelectedExempt && (
+              <span className="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                {selectedDestMeta.label} does not use a pass ticket
+              </span>
+            )}
+          </div>
+
           {/* 1. WHO IS CURRENTLY OUT */}
           <section className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-6 flex flex-col gap-4 shrink-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -420,7 +493,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 </h3>
               </div>
 
-              {currentlyOut.length > 0 && !atOutLimit && !isRedLight && !deadZone?.locked && (
+              {currentlyOut.length > 0 && !atOutLimit && !isPausedByRule && (
                 <span className="text-xs sm:text-sm font-black text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 px-3 py-1 rounded-xl">
                   {maxConcurrentPasses === 0
                     ? 'More pass slots open'
@@ -473,23 +546,27 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   </div>
                   <p className="text-sm sm:text-base font-semibold text-slate-300">
                     {isRedLight
-                      ? 'Hold passes until the stoplight changes to yellow or green.'
+                      ? isSelectedExempt
+                        ? `${selectedDestMeta.label} passes remain available if needed.`
+                        : 'Hold passes until the stoplight changes to yellow or green.'
                       : deadZone?.locked
-                      ? 'Standard passes pause during the first and last minutes of class.'
+                      ? isSelectedExempt
+                        ? `${selectedDestMeta.label} passes remain available during dead zone.`
+                        : 'Standard passes pause during the first and last minutes of class.'
                       : isYellowLight
                       ? 'Passes are allowed only if your classwork is complete.'
-                      : 'Bathroom passes are open — check the line below to see who goes next.'}
+                      : 'Select who is going out or check the line below to see who goes next.'}
                   </p>
                 </div>
 
                 {canSendNext && queuedStudents[0] && (
                   <button
                     type="button"
-                    onClick={() => void onIssuePass(queuedStudents[0], 'Restroom')}
+                    onClick={() => void onIssuePass(queuedStudents[0], selectedDestination)}
                     className="px-5 py-3.5 bg-amber-400 hover:bg-amber-300 text-black font-black text-base sm:text-lg rounded-2xl flex items-center gap-2 shadow-xl cursor-pointer shrink-0 transition-transform active:scale-95"
                   >
                     <CheckCircle2 className="w-5 h-5" />
-                    Send Next: {queuedStudents[0].name}
+                    Send Next: {queuedStudents[0].name} · {selectedDestMeta.shortLabel}
                   </button>
                 )}
               </div>
@@ -598,9 +675,12 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const targetId = queuePickerId || filteredEligibleToQueue[0]?.id;
-                  if (targetId) {
-                    void onAddToQueue(targetId);
+                  if (activePickerStudent && canJoinLineSelected) {
+                    void onAddToQueue(activePickerStudent.id);
+                    setQueuePickerId('');
+                    setQueueSearch('');
+                  } else if (activePickerStudent && canDirectIssueSelected) {
+                    void onIssuePass(activePickerStudent, selectedDestination);
                     setQueuePickerId('');
                     setQueueSearch('');
                   }
@@ -613,10 +693,10 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                     type="text"
                     value={queueSearch}
                     onChange={(e) => setQueueSearch(e.target.value)}
-                    disabled={eligibleToQueue.length === 0}
+                    disabled={selectableStudents.length === 0}
                     placeholder="Search student..."
-                    aria-label="Search student to add to line"
-                    className="bg-slate-950 border border-slate-700 rounded-xl pl-8 pr-7 py-1.5 text-xs sm:text-sm font-bold text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 w-40 sm:w-48"
+                    aria-label="Search student to send out or add to line"
+                    className="bg-slate-950 border border-slate-700 rounded-xl pl-8 pr-7 py-1.5 text-xs sm:text-sm font-bold text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 w-40 sm:w-44"
                   />
                   {queueSearch && (
                     <button
@@ -631,28 +711,66 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 </div>
 
                 <select
-                  value={queuePickerId || (filteredEligibleToQueue[0]?.id ?? '')}
+                  value={activePickerStudent?.id ?? ''}
                   onChange={(e) => setQueuePickerId(e.target.value)}
-                  disabled={filteredEligibleToQueue.length === 0}
-                  aria-label="Select student to add to restroom line"
-                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 max-w-[210px]"
+                  disabled={filteredSelectableStudents.length === 0}
+                  aria-label="Select student to send out or add to line"
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 max-w-[205px]"
                 >
-                  {eligibleToQueue.length === 0 ? (
+                  {selectableStudents.length === 0 ? (
                     <option value="">No eligible students left</option>
-                  ) : filteredEligibleToQueue.length === 0 ? (
+                  ) : filteredSelectableStudents.length === 0 ? (
                     <option value="">No matching students</option>
                   ) : (
-                    filteredEligibleToQueue.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name} ({Math.max(0, maxPasses - st.passesUsed)}/{maxPasses})
-                      </option>
-                    ))
+                    filteredSelectableStudents.map((st) => {
+                      const remaining = Math.max(0, maxPasses - st.passesUsed);
+                      const suffix =
+                        remaining === 0 && isSelectedExempt
+                          ? 'Exempt'
+                          : `${remaining}/${maxPasses}`;
+                      return (
+                        <option key={st.id} value={st.id}>
+                          {st.name} ({suffix})
+                        </option>
+                      );
+                    })
                   )}
                 </select>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activePickerStudent && canDirectIssueSelected) {
+                      void onIssuePass(activePickerStudent, selectedDestination);
+                      setQueuePickerId('');
+                      setQueueSearch('');
+                    }
+                  }}
+                  disabled={!canDirectIssueSelected}
+                  title={
+                    atOutLimit
+                      ? 'Pass limit reached — add student to line instead'
+                      : isPausedByRule
+                      ? 'Passes are paused right now'
+                      : `Send student out for ${selectedDestMeta.label}`
+                  }
+                  className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                >
+                  <Ticket className="w-4 h-4" />
+                  Send Out ({selectedDestMeta.shortLabel})
+                </button>
+
                 <button
                   type="submit"
-                  disabled={filteredEligibleToQueue.length === 0}
-                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1 cursor-pointer shrink-0"
+                  disabled={!canJoinLineSelected}
+                  title={
+                    activePickerStudent && queuedIdSet.has(activePickerStudent.id)
+                      ? 'Student is already in line'
+                      : activePickerStudent && activePickerStudent.passesUsed >= maxPasses
+                      ? 'No quarter passes remaining to join line'
+                      : 'Add student to waiting line'
+                  }
+                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   Join Line
@@ -666,7 +784,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   No one is waiting in line right now
                 </div>
                 <p className="text-sm text-slate-500 mt-1">
-                  Use &ldquo;Join Line&rdquo; above or the Door Kiosk to reserve the next spot.
+                  Pick a pass purpose above, then use &ldquo;Send Out&rdquo; or &ldquo;Join Line&rdquo;.
                 </p>
               </div>
             ) : (
@@ -692,11 +810,11 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                       {canSendNext && (
                         <button
                           type="button"
-                          onClick={() => void onIssuePass(queuedStudents[0], 'Restroom')}
+                          onClick={() => void onIssuePass(queuedStudents[0], selectedDestination)}
                           className="px-4 sm:px-5 py-2.5 sm:py-3 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm sm:text-base rounded-xl flex items-center gap-1.5 cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          Go Now
+                          Go Now · {selectedDestMeta.shortLabel}
                         </button>
                       )}
                       <button

@@ -2014,6 +2014,7 @@ export default function App() {
         maxConcurrentPasses={appSettings.maxConcurrentPasses}
         warnPassAlertMinutes={appSettings.warnPassAlertMinutes}
         longPassAlertMinutes={appSettings.longPassAlertMinutes}
+        exemptDestinations={appSettings.exemptDestinations}
         deadZone={bellEvaluation.deadZone}
         onUpdatePassStoplight={handleUpdatePassStoplight}
         onUpdateMaxConcurrentPasses={handleUpdateMaxConcurrentPasses}
