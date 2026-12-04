@@ -1219,7 +1219,7 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => handleDrop(e, grp.id)}
                 style={{ padding: `${cardPadY}px ${cardPadX}px` }}
-                className={`bg-slate-900 border-2 ${colorDef.border} ${colorDef.bg} rounded-2xl flex flex-col justify-between ${
+                className={`border-2 ${colorDef.border} ${colorDef.bg} rounded-2xl flex flex-col justify-between ${
                   isZoomedBeyondFit ? 'min-h-0' : 'h-full min-h-0'
                 }`}
               >

@@ -266,7 +266,7 @@ export const ColorGroupsTab: React.FC<ColorGroupsTabProps> = ({
                   key={grp.id}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => handleDrop(e, grp.id)}
-                  className={`print-card bg-slate-900 border-2 ${colorDef.border} ${colorDef.bg} rounded-2xl p-4 flex flex-col justify-between space-y-3 transition-all`}
+                  className={`print-card border-2 ${colorDef.border} ${colorDef.bg} rounded-2xl p-4 flex flex-col justify-between space-y-3 transition-all`}
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div className="flex items-center gap-2 min-w-0">

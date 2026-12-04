@@ -281,14 +281,14 @@ export interface ColorDefinition {
 }
 
 export const COLOR_DEFINITIONS: ColorDefinition[] = [
-  { name: 'Blue Table', color: 'bg-blue-600', border: 'border-blue-500', bg: 'bg-blue-950/30', text: 'text-blue-400' },
-  { name: 'Red Table', color: 'bg-rose-600', border: 'border-rose-500', bg: 'bg-rose-950/30', text: 'text-rose-400' },
-  { name: 'Green Table', color: 'bg-emerald-600', border: 'border-emerald-500', bg: 'bg-emerald-950/30', text: 'text-emerald-400' },
-  { name: 'Yellow Table', color: 'bg-amber-500', border: 'border-amber-400', bg: 'bg-amber-950/30', text: 'text-amber-300' },
-  { name: 'Purple Table', color: 'bg-purple-600', border: 'border-purple-500', bg: 'bg-purple-950/30', text: 'text-purple-400' },
-  { name: 'Orange Table', color: 'bg-orange-500', border: 'border-orange-400', bg: 'bg-orange-950/30', text: 'text-orange-400' },
-  { name: 'Teal Table', color: 'bg-teal-500', border: 'border-teal-400', bg: 'bg-teal-950/30', text: 'text-teal-400' },
-  { name: 'Pink Table', color: 'bg-pink-500', border: 'border-pink-400', bg: 'bg-pink-950/30', text: 'text-pink-400' },
+  { name: 'Blue Table', color: 'group-dot-blue', border: 'group-border-blue', bg: 'group-bg-blue', text: 'group-text-blue' },
+  { name: 'Red Table', color: 'group-dot-red', border: 'group-border-red', bg: 'group-bg-red', text: 'group-text-red' },
+  { name: 'Green Table', color: 'group-dot-green', border: 'group-border-green', bg: 'group-bg-green', text: 'group-text-green' },
+  { name: 'Yellow Table', color: 'group-dot-yellow', border: 'group-border-yellow', bg: 'group-bg-yellow', text: 'group-text-yellow' },
+  { name: 'Purple Table', color: 'group-dot-purple', border: 'group-border-purple', bg: 'group-bg-purple', text: 'group-text-purple' },
+  { name: 'Orange Table', color: 'group-dot-orange', border: 'group-border-orange', bg: 'group-bg-orange', text: 'group-text-orange' },
+  { name: 'Teal Table', color: 'group-dot-teal', border: 'group-border-teal', bg: 'group-bg-teal', text: 'group-text-teal' },
+  { name: 'Pink Table', color: 'group-dot-pink', border: 'group-border-pink', bg: 'group-bg-pink', text: 'group-text-pink' },
 ];
 
 export interface FloorPlanCoords {
