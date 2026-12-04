@@ -1272,6 +1272,21 @@ export default function App() {
     );
   };
 
+  const handleUpdateMaxConcurrentPasses = async (nextLimit: number) => {
+    const clamped = Math.max(0, Math.min(30, Math.round(nextLimit)));
+    await withSync(async () => {
+      await updateWorkspaceSettings(
+        { ...appSettings, maxConcurrentPasses: clamped },
+        teacherEmail
+      );
+      showToast(
+        clamped === 0
+          ? 'Allowed out: Unlimited'
+          : `Allowed out: ${clamped} ${clamped === 1 ? 'student' : 'students'} at a time`
+      );
+    });
+  };
+
   const handleOpenSpotlight = () => {
     if (!activeSection) return;
     const studentMap = new Map(students.map((s) => [s.id, s]));
@@ -1684,6 +1699,7 @@ export default function App() {
           longPassAlertMinutes={appSettings.longPassAlertMinutes}
           deadZone={bellEvaluation.deadZone}
           onUpdatePassStoplight={handleUpdatePassStoplight}
+          onUpdateMaxConcurrentPasses={handleUpdateMaxConcurrentPasses}
           onIssuePass={handleIssuePass}
           onReturnStudent={handleReturnStudent}
           onAddToQueue={handleAddToQueue}
@@ -2000,6 +2016,7 @@ export default function App() {
         longPassAlertMinutes={appSettings.longPassAlertMinutes}
         deadZone={bellEvaluation.deadZone}
         onUpdatePassStoplight={handleUpdatePassStoplight}
+        onUpdateMaxConcurrentPasses={handleUpdateMaxConcurrentPasses}
         onIssuePass={handleIssuePass}
         onReturnStudent={handleReturnStudent}
         onAddToQueue={handleAddToQueue}

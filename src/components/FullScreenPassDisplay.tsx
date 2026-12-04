@@ -8,7 +8,9 @@ import {
   Lock,
   Maximize,
   Minimize,
+  Minus,
   Plus,
+  Search,
   Trash2,
   UserCheck,
   X,
@@ -34,6 +36,7 @@ interface FullScreenPassDisplayProps {
   longPassAlertMinutes?: number;
   deadZone?: DeadZoneStatus;
   onUpdatePassStoplight: (status: PassStoplightStatus) => Promise<void>;
+  onUpdateMaxConcurrentPasses: (nextMax: number) => Promise<void>;
   onIssuePass: (student: StudentDoc, destination: PassDestination) => Promise<void>;
   onReturnStudent: (student: StudentDoc) => Promise<void>;
   onAddToQueue: (studentId: string) => Promise<void>;
@@ -102,6 +105,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
   longPassAlertMinutes = 8,
   deadZone,
   onUpdatePassStoplight,
+  onUpdateMaxConcurrentPasses,
   onIssuePass,
   onReturnStudent,
   onAddToQueue,
@@ -111,11 +115,16 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [queueSearch, setQueueSearch] = useState('');
   const [queuePickerId, setQueuePickerId] = useState('');
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQueueSearch('');
+      setQueuePickerId('');
+      return;
+    }
     setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
@@ -181,14 +190,24 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
     [sortedStudents, queuedIdSet, maxPasses]
   );
 
+  const filteredEligibleToQueue = useMemo(() => {
+    const q = queueSearch.trim().toLowerCase();
+    if (!q) return eligibleToQueue;
+    return eligibleToQueue.filter(
+      (st) =>
+        st.name.toLowerCase().includes(q) ||
+        (st.badgeCode && st.badgeCode.toLowerCase().includes(q))
+    );
+  }, [eligibleToQueue, queueSearch]);
+
   useEffect(() => {
     if (
       queuePickerId &&
-      !eligibleToQueue.some((st) => st.id === queuePickerId)
+      !filteredEligibleToQueue.some((st) => st.id === queuePickerId)
     ) {
       setQueuePickerId('');
     }
-  }, [eligibleToQueue, queuePickerId]);
+  }, [filteredEligibleToQueue, queuePickerId]);
 
   if (!open) return null;
 
@@ -277,6 +296,65 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
               ? `${currentlyOut.length} Out`
               : `${currentlyOut.length} / ${maxConcurrentPasses} Out`}
           </span>
+
+          {/* Quick Allowed-Out Limit Control */}
+          <div
+            className="flex items-center gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1"
+            title="Change how many students are allowed out at a time"
+          >
+            <span className="text-[11px] font-extrabold text-slate-400 pl-2 pr-1 whitespace-nowrap">
+              Allowed Out:
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void onUpdateMaxConcurrentPasses(
+                  maxConcurrentPasses === 0 ? 1 : Math.max(1, maxConcurrentPasses - 1)
+                )
+              }
+              disabled={maxConcurrentPasses === 1}
+              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+              title="Decrease students allowed out"
+              aria-label="Decrease students allowed out"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <span className="min-w-[2.25rem] text-center font-mono-tabular font-black text-xs sm:text-sm text-amber-300 px-1">
+              {maxConcurrentPasses === 0 ? '∞' : maxConcurrentPasses}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void onUpdateMaxConcurrentPasses(
+                  maxConcurrentPasses === 0 ? 1 : Math.min(30, maxConcurrentPasses + 1)
+                )
+              }
+              disabled={maxConcurrentPasses >= 30}
+              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+              title="Increase students allowed out"
+              aria-label="Increase students allowed out"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void onUpdateMaxConcurrentPasses(maxConcurrentPasses === 0 ? 1 : 0)
+              }
+              className={`px-2 h-7 rounded-lg text-[11px] font-black transition-colors cursor-pointer ${
+                maxConcurrentPasses === 0
+                  ? 'bg-amber-400 text-black'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+              }`}
+              title={
+                maxConcurrentPasses === 0
+                  ? 'Currently unlimited — click to limit to 1 student'
+                  : 'Set to Unlimited students out'
+              }
+            >
+              Unlimited
+            </button>
+          </div>
 
           <button
             type="button"
@@ -517,18 +595,54 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 </h3>
               </div>
 
-              <div className="flex items-center gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const targetId = queuePickerId || filteredEligibleToQueue[0]?.id;
+                  if (targetId) {
+                    void onAddToQueue(targetId);
+                    setQueuePickerId('');
+                    setQueueSearch('');
+                  }
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={queueSearch}
+                    onChange={(e) => setQueueSearch(e.target.value)}
+                    disabled={eligibleToQueue.length === 0}
+                    placeholder="Search student..."
+                    aria-label="Search student to add to line"
+                    className="bg-slate-950 border border-slate-700 rounded-xl pl-8 pr-7 py-1.5 text-xs sm:text-sm font-bold text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 w-40 sm:w-48"
+                  />
+                  {queueSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setQueueSearch('')}
+                      aria-label="Clear student search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
                 <select
-                  value={queuePickerId || (eligibleToQueue[0]?.id ?? '')}
+                  value={queuePickerId || (filteredEligibleToQueue[0]?.id ?? '')}
                   onChange={(e) => setQueuePickerId(e.target.value)}
-                  disabled={eligibleToQueue.length === 0}
+                  disabled={filteredEligibleToQueue.length === 0}
                   aria-label="Select student to add to restroom line"
                   className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 max-w-[210px]"
                 >
                   {eligibleToQueue.length === 0 ? (
                     <option value="">No eligible students left</option>
+                  ) : filteredEligibleToQueue.length === 0 ? (
+                    <option value="">No matching students</option>
                   ) : (
-                    eligibleToQueue.map((st) => (
+                    filteredEligibleToQueue.map((st) => (
                       <option key={st.id} value={st.id}>
                         {st.name} ({Math.max(0, maxPasses - st.passesUsed)}/{maxPasses})
                       </option>
@@ -536,21 +650,14 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   )}
                 </select>
                 <button
-                  type="button"
-                  onClick={() => {
-                    const targetId = queuePickerId || eligibleToQueue[0]?.id;
-                    if (targetId) {
-                      void onAddToQueue(targetId);
-                      setQueuePickerId('');
-                    }
-                  }}
-                  disabled={eligibleToQueue.length === 0}
+                  type="submit"
+                  disabled={filteredEligibleToQueue.length === 0}
                   className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   Join Line
                 </button>
-              </div>
+              </form>
             </div>
 
             {queuedStudents.length === 0 ? (
