@@ -10,6 +10,7 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  Shuffle,
   Sliders,
   Timer,
   Trash2,
@@ -26,15 +27,22 @@ import {
   type AppSettings,
   type ClassSectionDoc,
   type PassDestination,
+  type StudentDoc,
   type ThemeId,
   type TimerStageItem,
 } from '../types/classroom';
+import { GroupRulesTab } from './GroupRulesTab';
+
+export type SettingsSubTab = 'themes' | 'group_rules' | 'passes' | 'bell' | 'timers';
 
 interface SettingsModalProps {
   open: boolean;
+  initialSubTab?: SettingsSubTab;
   settings: AppSettings;
   sections: ClassSectionDoc[];
   sectionsCount: number;
+  activeSection?: ClassSectionDoc;
+  students: StudentDoc[];
   activeSectionName?: string;
   onPreviewTheme: (theme: ThemeId) => void;
   onSave: (nextSettings: AppSettings) => Promise<void>;
@@ -43,18 +51,30 @@ interface SettingsModalProps {
     quickCount: number;
     forceExactCount: boolean;
   }) => Promise<void>;
+  onSelectQuickSize: (size: number) => void;
+  onSelectQuickCount: (count: number) => void;
+  onToggleForceCount: (forced: boolean) => void;
+  onToggleAutoRotateRoles: (enabled: boolean) => void;
+  onToggleAvoidRecentPairs: (enabled: boolean) => void;
+  onUpdatePairRules: (patch: {
+    keepApartPairs?: string[];
+    pairTogetherPairs?: string[];
+    recentPairKeys?: string[];
+  }) => Promise<void>;
+  onGenerateGroups: () => void;
+  onRenameSection: (newName: string) => Promise<void>;
+  onOpenEditClasses?: () => void;
+  onDeleteSection: () => Promise<void>;
+  onExportBackup: () => Promise<void>;
+  onImportBackup: (file: File) => Promise<void>;
   onClose: () => void;
 }
-
-type SettingsSubTab = 'themes' | 'passes' | 'bell' | 'timers';
 
 const TAB_CHOICES: Array<{ value: ActiveTab; label: string }> = [
   { value: 'passes', label: '🚽 Hall Passes' },
   { value: 'groups', label: '🎨 Color Groups' },
-  { value: 'roster', label: '📋 Class Roster' },
-  { value: 'history', label: '📜 Pass History' },
+  { value: 'roster', label: '📋 Class Rosters' },
   { value: 'referrals', label: '📝 Referrals & Emails' },
-  { value: 'settings', label: '⚙️ Group Rules & Sections' },
 ];
 
 const SIZE_CHOICES = [
@@ -78,20 +98,40 @@ const COUNT_CHOICES = [
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
+  initialSubTab = 'themes',
   settings,
   sections,
   sectionsCount,
+  activeSection,
+  students,
   onPreviewTheme,
   onSave,
   onApplyGroupingToAllSections,
+  onSelectQuickSize,
+  onSelectQuickCount,
+  onToggleForceCount,
+  onToggleAutoRotateRoles,
+  onToggleAvoidRecentPairs,
+  onUpdatePairRules,
+  onGenerateGroups,
+  onRenameSection,
+  onOpenEditClasses,
+  onDeleteSection,
+  onExportBackup,
+  onImportBackup,
   onClose,
 }) => {
-  const [subTab, setSubTab] = useState<SettingsSubTab>('themes');
+  const [subTab, setSubTab] = useState<SettingsSubTab>(initialSubTab);
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [timerMin, setTimerMin] = useState('5');
   const [timerSec, setTimerSec] = useState('00');
   const [saving, setSaving] = useState(false);
   const [applyingGroups, setApplyingGroups] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setSubTab(initialSubTab);
+  }, [open, initialSubTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -268,10 +308,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div>
               <h2 className="font-black text-lg text-white">
-                Classroom Settings, Automation &amp; Themes
+                Classroom Settings, Group Rules &amp; Themes
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Configure themes, overdue pass alerts, bell schedules, and multi-stage timers. Syncs live across devices.
+                Configure themes, group rules &amp; sections, overdue pass alerts, bell schedules, and multi-stage timers. Syncs live across devices.
               </p>
             </div>
           </div>
@@ -299,6 +339,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             <Palette className="w-3.5 h-3.5" />
             Themes &amp; Defaults
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('group_rules')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              subTab === 'group_rules'
+                ? 'bg-amber-400 text-black'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Shuffle className="w-3.5 h-3.5" />
+            Group Rules &amp; Sections
           </button>
           <button
             type="button"
@@ -576,6 +628,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
               </div>
             </>
+          )}
+
+          {subTab === 'group_rules' && (
+            <GroupRulesTab
+              embedded
+              section={activeSection}
+              students={students}
+              sectionsCount={sectionsCount}
+              autoRotateRoles={draft.autoRotateRoles}
+              avoidRecentPairs={draft.avoidRecentPairs}
+              onSelectQuickSize={onSelectQuickSize}
+              onSelectQuickCount={onSelectQuickCount}
+              onToggleForceCount={onToggleForceCount}
+              onToggleAutoRotateRoles={(enabled) => {
+                setDraft((p) => ({ ...p, autoRotateRoles: enabled }));
+                onToggleAutoRotateRoles(enabled);
+              }}
+              onToggleAvoidRecentPairs={(enabled) => {
+                setDraft((p) => ({ ...p, avoidRecentPairs: enabled }));
+                onToggleAvoidRecentPairs(enabled);
+              }}
+              onUpdatePairRules={onUpdatePairRules}
+              onGenerateGroups={onGenerateGroups}
+              onRenameSection={onRenameSection}
+              onOpenEditClasses={
+                onOpenEditClasses
+                  ? () => {
+                      onClose();
+                      onOpenEditClasses();
+                    }
+                  : undefined
+              }
+              onDeleteSection={onDeleteSection}
+              onExportBackup={onExportBackup}
+              onImportBackup={onImportBackup}
+            />
           )}
 
           {subTab === 'passes' && (

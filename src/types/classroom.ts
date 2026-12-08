@@ -92,7 +92,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
   },
 ];
 
-export type ActiveTab = 'groups' | 'roster' | 'settings' | 'passes' | 'history' | 'referrals';
+export type ActiveTab = 'groups' | 'roster' | 'passes' | 'referrals';
 
 export type AttendanceStatus = 'present' | 'absent' | 'tardy';
 

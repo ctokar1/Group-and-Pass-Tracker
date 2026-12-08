@@ -6,7 +6,6 @@ import {
   Clock,
   ListOrdered,
   Lock,
-  MapPin,
   Maximize,
   Minimize,
   Minus,
@@ -59,44 +58,38 @@ const STOPLIGHT_STYLES: Record<
     inactiveLamp: string;
     activeTitle: string;
     activeDesc: string;
-    pill: string;
+    badge: string;
   }
 > = {
   red: {
-    activeCard:
-      'bg-rose-950/80 border-rose-500 shadow-[0_0_30px_rgba(244,63,94,0.28)]',
+    activeCard: 'bg-rose-950/75 border-rose-500',
     inactiveCard:
-      'bg-slate-950/70 border-slate-800 opacity-45 hover:opacity-85 hover:border-rose-500/40',
-    activeLamp:
-      'bg-rose-500 border-rose-200 shadow-[0_0_32px_rgba(244,63,94,0.95)]',
-    inactiveLamp: 'bg-rose-950/90 border-rose-900',
+      'bg-slate-950/60 border-slate-800 opacity-55 hover:opacity-90 hover:border-rose-500/50',
+    activeLamp: 'bg-rose-500 border-rose-200 ring-4 ring-rose-500/25',
+    inactiveLamp: 'bg-rose-950 border-rose-900',
     activeTitle: 'text-rose-200',
     activeDesc: 'text-rose-100/90',
-    pill: 'bg-rose-500 text-white',
+    badge: 'bg-rose-500 text-white',
   },
   yellow: {
-    activeCard:
-      'bg-amber-950/75 border-amber-400 shadow-[0_0_30px_rgba(251,191,36,0.25)]',
+    activeCard: 'bg-amber-950/70 border-amber-400',
     inactiveCard:
-      'bg-slate-950/70 border-slate-800 opacity-45 hover:opacity-85 hover:border-amber-400/40',
-    activeLamp:
-      'bg-amber-400 border-yellow-100 shadow-[0_0_32px_rgba(251,191,36,0.95)]',
-    inactiveLamp: 'bg-amber-950/90 border-amber-900',
+      'bg-slate-950/60 border-slate-800 opacity-55 hover:opacity-90 hover:border-amber-400/50',
+    activeLamp: 'bg-amber-400 border-yellow-100 ring-4 ring-amber-400/25',
+    inactiveLamp: 'bg-amber-950 border-amber-900',
     activeTitle: 'text-amber-200',
     activeDesc: 'text-amber-100/90',
-    pill: 'bg-amber-400 text-black',
+    badge: 'bg-amber-400 text-black',
   },
   green: {
-    activeCard:
-      'bg-emerald-950/75 border-emerald-400 shadow-[0_0_30px_rgba(16,185,129,0.28)]',
+    activeCard: 'bg-emerald-950/70 border-emerald-400',
     inactiveCard:
-      'bg-slate-950/70 border-slate-800 opacity-45 hover:opacity-85 hover:border-emerald-400/40',
-    activeLamp:
-      'bg-emerald-400 border-emerald-100 shadow-[0_0_32px_rgba(52,211,153,0.95)]',
-    inactiveLamp: 'bg-emerald-950/90 border-emerald-900',
+      'bg-slate-950/60 border-slate-800 opacity-55 hover:opacity-90 hover:border-emerald-400/50',
+    activeLamp: 'bg-emerald-400 border-emerald-100 ring-4 ring-emerald-400/25',
+    inactiveLamp: 'bg-emerald-950 border-emerald-900',
     activeTitle: 'text-emerald-200',
     activeDesc: 'text-emerald-100/90',
-    pill: 'bg-emerald-400 text-black',
+    badge: 'bg-emerald-400 text-black',
   },
 };
 
@@ -296,51 +289,44 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
       ref={containerRef}
       className="fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-hidden select-none"
     >
-      {/* Top Student-Friendly Header */}
-      <header className="bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-amber-400 text-black flex items-center justify-center text-2xl font-black shrink-0">
-            🚽
-          </div>
-          <div className="min-w-0">
-            <h2 className="font-black text-xl sm:text-2xl text-white tracking-tight truncate">
-              Hall Pass &amp; Line Status
-            </h2>
-            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-slate-300">
-              <span className="text-amber-300 truncate">{section?.name || 'Class Period'}</span>
-              <span className="text-slate-600">·</span>
-              <span className="font-mono-tabular text-slate-200">{formattedClock}</span>
-            </div>
+      {/* Clean Classroom Header */}
+      <header className="bg-slate-900 border-b border-slate-800 px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-4 shrink-0">
+        <div className="min-w-0">
+          <h2 className="font-bold text-xl sm:text-2xl text-white tracking-tight truncate">
+            Hall Passes
+          </h2>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-300 mt-0.5">
+            <span className="text-amber-300 truncate">{section?.name || 'Class Period'}</span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-slate-200">{formattedClock}</span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span
+              className={`font-mono-tabular ${
+                atOutLimit ? 'text-amber-300' : 'text-emerald-400'
+              }`}
+            >
+              {maxConcurrentPasses === 0
+                ? `${currentlyOut.length} out`
+                : `${currentlyOut.length} of ${maxConcurrentPasses} out`}
+            </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {deadZone?.locked && (
-            <span className="px-3 py-1.5 rounded-xl bg-rose-950 border border-rose-500 text-rose-200 font-black text-xs sm:text-sm flex items-center gap-1.5 font-mono-tabular">
-              <Lock className="w-4 h-4 text-rose-400" />
+            <span className="min-h-[40px] px-3.5 rounded-xl bg-rose-950 border border-rose-500 text-rose-200 font-bold text-sm flex items-center gap-2 font-mono-tabular">
+              <Lock className="w-4 h-4 text-rose-400 shrink-0" />
               Dead Zone · {formatCountdownMMSS(deadZone.unlockCountdownSeconds)}
             </span>
           )}
 
-          <span
-            className={`px-3.5 py-1.5 rounded-xl font-black text-xs sm:text-sm font-mono-tabular border ${
-              atOutLimit
-                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                : 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
-            }`}
-          >
-            {maxConcurrentPasses === 0
-              ? `${currentlyOut.length} Out`
-              : `${currentlyOut.length} / ${maxConcurrentPasses} Out`}
-          </span>
-
-          {/* Quick Allowed-Out Limit Control */}
+          {/* Allowed-Out Stepper */}
           <div
-            className="flex items-center gap-1 bg-slate-950 border border-slate-700 rounded-xl p-1"
+            className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl p-1"
             title="Change how many students are allowed out at a time"
           >
-            <span className="text-[11px] font-extrabold text-slate-400 pl-2 pr-1 whitespace-nowrap">
-              Allowed Out:
+            <span className="text-xs font-semibold text-slate-400 pl-2.5 pr-1 whitespace-nowrap">
+              Allowed out:
             </span>
             <button
               type="button"
@@ -350,13 +336,13 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 )
               }
               disabled={maxConcurrentPasses === 1}
-              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+              className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
               title="Decrease students allowed out"
               aria-label="Decrease students allowed out"
             >
-              <Minus className="w-3.5 h-3.5" />
+              <Minus className="w-4 h-4" />
             </button>
-            <span className="min-w-[2.25rem] text-center font-mono-tabular font-black text-xs sm:text-sm text-amber-300 px-1">
+            <span className="min-w-[2.5rem] text-center font-mono-tabular font-bold text-sm text-amber-300 px-1">
               {maxConcurrentPasses === 0 ? '∞' : maxConcurrentPasses}
             </span>
             <button
@@ -367,18 +353,18 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 )
               }
               disabled={maxConcurrentPasses >= 30}
-              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+              className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
               title="Increase students allowed out"
               aria-label="Increase students allowed out"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() =>
                 void onUpdateMaxConcurrentPasses(maxConcurrentPasses === 0 ? 1 : 0)
               }
-              className={`px-2 h-7 rounded-lg text-[11px] font-black transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 maxConcurrentPasses === 0
                   ? 'bg-amber-400 text-black'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
@@ -396,7 +382,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
           <button
             type="button"
             onClick={() => void handleToggleBrowserFullscreen()}
-            className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs sm:text-sm rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm rounded-xl flex items-center gap-2 cursor-pointer whitespace-nowrap"
             title={isBrowserFullscreen ? 'Exit Browser Fullscreen' : 'Expand to Browser Fullscreen'}
           >
             {isBrowserFullscreen ? (
@@ -405,14 +391,14 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
               <Maximize className="w-4 h-4" />
             )}
             <span className="hidden sm:inline">
-              {isBrowserFullscreen ? 'Windowed' : 'Browser Fullscreen'}
+              {isBrowserFullscreen ? 'Windowed' : 'Fullscreen'}
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleExit()}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-rose-950 hover:text-rose-200 text-slate-200 font-extrabold text-xs sm:text-sm rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-[42px] px-4 bg-slate-800 hover:bg-rose-950 hover:text-rose-200 text-slate-100 font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             <X className="w-4 h-4" />
             Exit
@@ -421,50 +407,37 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
       </header>
 
       {/* Main Split Stage: Left = Out & Queue | Right = Large Stoplight */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_410px] gap-4 sm:gap-5 p-4 sm:p-6 overflow-y-auto lg:overflow-hidden">
-        {/* LEFT COLUMN: Pass Purpose, Who Is Out & Who Is Next In Line */}
-        <div className="flex flex-col gap-4 sm:gap-5 min-h-0">
-          {/* PASS DESTINATION SELECTOR BAR */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_400px] gap-5 p-5 sm:p-6 overflow-y-auto lg:overflow-hidden">
+        {/* LEFT COLUMN */}
+        <div className="flex flex-col gap-5 min-h-0">
+          {/* Pass Destination Selector */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5 mr-1">
-                <MapPin className="w-4 h-4 text-amber-400" />
-                Pass For:
+              <span className="text-sm font-semibold text-slate-300 mr-1">
+                Pass for:
               </span>
               {PASS_DESTINATIONS.map((dest) => {
                 const active = selectedDestination === dest.id;
-                const exempt = exemptSet.has(dest.id);
                 return (
                   <button
                     key={dest.id}
                     type="button"
                     onClick={() => setSelectedDestination(dest.id)}
                     aria-pressed={active}
-                    className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-black border flex items-center gap-1.5 transition-all cursor-pointer ${
+                    className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-amber-400 text-black border-amber-300 shadow-lg'
-                        : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700'
+                        ? 'bg-amber-400 text-black border-amber-300'
+                        : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-800'
                     }`}
                   >
-                    <span>{dest.label}</span>
-                    {exempt && (
-                      <span
-                        className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
-                          active
-                            ? 'bg-black/15 text-black'
-                            : 'bg-emerald-500/20 text-emerald-300'
-                        }`}
-                      >
-                        No Ticket
-                      </span>
-                    )}
+                    {dest.label}
                   </button>
                 );
               })}
             </div>
 
             {isSelectedExempt && (
-              <span className="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+              <span className="text-sm font-semibold text-emerald-400 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 {selectedDestMeta.label} does not use a pass ticket
               </span>
@@ -472,62 +445,36 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
           </div>
 
           {/* 1. WHO IS CURRENTLY OUT */}
-          <section className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-6 flex flex-col gap-4 shrink-0">
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col gap-4 shrink-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="relative flex h-3.5 w-3.5">
-                  <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      currentlyOut.length > 0
-                        ? 'bg-amber-400'
-                        : isRedLight
-                        ? 'bg-rose-500'
-                        : isYellowLight
-                        ? 'bg-amber-400'
-                        : 'bg-emerald-400'
-                    }`}
-                  />
-                  <span
-                    className={`relative inline-flex rounded-full h-3.5 w-3.5 ${
-                      currentlyOut.length > 0
-                        ? 'bg-amber-400'
-                        : isRedLight
-                        ? 'bg-rose-500'
-                        : isYellowLight
-                        ? 'bg-amber-400'
-                        : 'bg-emerald-400'
-                    }`}
-                  />
-                </span>
-                <h3 className="text-sm sm:text-base font-black uppercase tracking-wider text-slate-300">
-                  Who Is Out Right Now
-                </h3>
-              </div>
+              <h3 className="text-base font-bold text-slate-200">
+                Who Is Out Right Now
+              </h3>
 
               {currentlyOut.length > 0 && !atOutLimit && !isPausedByRule && (
-                <span className="text-xs sm:text-sm font-black text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 px-3 py-1 rounded-xl">
+                <span className="text-sm font-semibold text-emerald-400">
                   {maxConcurrentPasses === 0
                     ? 'More pass slots open'
                     : `${maxConcurrentPasses - currentlyOut.length} pass ${
                         maxConcurrentPasses - currentlyOut.length === 1 ? 'slot' : 'slots'
-                      } still open`}
+                      } open`}
                 </span>
               )}
             </div>
 
             {currentlyOut.length === 0 ? (
               <div
-                className={`rounded-2xl border-2 p-5 sm:p-7 flex flex-wrap items-center justify-between gap-4 ${
+                className={`rounded-2xl border p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 ${
                   isRedLight || deadZone?.locked
-                    ? 'bg-rose-950/35 border-rose-500/70'
+                    ? 'bg-rose-950/30 border-rose-500/70'
                     : isYellowLight
-                    ? 'bg-amber-950/30 border-amber-400/70'
-                    : 'bg-emerald-950/30 border-emerald-500/75'
+                    ? 'bg-amber-950/25 border-amber-400/70'
+                    : 'bg-emerald-950/25 border-emerald-500/70'
                 }`}
               >
                 <div className="space-y-1.5 min-w-0">
                   <div
-                    className={`text-xs sm:text-sm font-black uppercase tracking-wider flex items-center gap-2 ${
+                    className={`text-sm font-bold flex items-center gap-2 ${
                       isRedLight || deadZone?.locked
                         ? 'text-rose-300'
                         : isYellowLight
@@ -536,9 +483,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                     }`}
                   >
                     {isRedLight || deadZone?.locked ? (
-                      <Lock className="w-4 h-4" />
+                      <Lock className="w-4 h-4 shrink-0" />
                     ) : (
-                      <UserCheck className="w-4 h-4" />
+                      <UserCheck className="w-4 h-4 shrink-0" />
                     )}
                     {isRedLight
                       ? 'Red Light — No Passes'
@@ -548,25 +495,25 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                       ? 'Yellow Light — Work Complete Only'
                       : 'Green Light — Pass Available'}
                   </div>
-                  <div className="text-2xl sm:text-4xl font-black text-white tracking-tight">
+                  <div className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
                     {isRedLight
-                      ? 'Bathroom Passes Paused'
+                      ? 'Hall Passes Paused'
                       : deadZone?.locked
                       ? `Unlocks in ${formatCountdownMMSS(deadZone.unlockCountdownSeconds)}`
-                      : 'No One Is Currently Out'}
+                      : 'No One Is Out'}
                   </div>
-                  <p className="text-sm sm:text-base font-semibold text-slate-300">
+                  <p className="text-sm sm:text-base text-slate-300">
                     {isRedLight
                       ? isSelectedExempt
                         ? `${selectedDestMeta.label} passes remain available if needed.`
-                        : 'Hold passes until the stoplight changes to yellow or green.'
+                        : 'Wait until the stoplight changes to yellow or green.'
                       : deadZone?.locked
                       ? isSelectedExempt
                         ? `${selectedDestMeta.label} passes remain available during dead zone.`
                         : 'Standard passes pause during the first and last minutes of class.'
                       : isYellowLight
                       ? 'Passes are allowed only if your classwork is complete.'
-                      : 'Select who is going out or check the line below to see who goes next.'}
+                      : 'Choose a pass destination above, then send a student out or join the line.'}
                   </p>
                 </div>
 
@@ -574,17 +521,19 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void runAction(() => onIssuePass(queuedStudents[0], selectedDestination))}
-                    className="px-5 py-3.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-black text-base sm:text-lg rounded-2xl flex items-center gap-2 shadow-xl cursor-pointer disabled:cursor-not-allowed shrink-0 transition-transform active:scale-95"
+                    onClick={() =>
+                      void runAction(() => onIssuePass(queuedStudents[0], selectedDestination))
+                    }
+                    className="min-h-[50px] px-6 py-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-bold text-base sm:text-lg rounded-2xl flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed shrink-0 transition-colors"
                   >
-                    <CheckCircle2 className="w-5 h-5" />
+                    <CheckCircle2 className="w-5 h-5 shrink-0" />
                     Send Next: {queuedStudents[0].name} · {selectedDestMeta.shortLabel}
                   </button>
                 )}
               </div>
             ) : (
               <div
-                className={`grid gap-3.5 max-h-[34vh] overflow-y-auto pr-1 ${
+                className={`grid gap-4 max-h-[34vh] overflow-y-auto pr-1 ${
                   currentlyOut.length === 1
                     ? 'grid-cols-1'
                     : 'grid-cols-1 md:grid-cols-2'
@@ -599,24 +548,24 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   return (
                     <div
                       key={st.id}
-                      className={`rounded-2xl border-2 p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4 ${
+                      className={`rounded-2xl border p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 ${
                         isCritical
-                          ? 'bg-rose-950/55 border-rose-500 animate-pulse'
+                          ? 'bg-rose-950/50 border-rose-500'
                           : isWarning
-                          ? 'bg-amber-950/45 border-amber-400'
-                          : 'bg-slate-950 border-amber-400/80'
+                          ? 'bg-amber-950/40 border-amber-400'
+                          : 'bg-slate-950 border-amber-400/75'
                       }`}
                     >
                       <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
                           <span
-                            className={`text-xs font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg ${
+                            className={
                               isCritical
-                                ? 'bg-rose-500 text-white'
+                                ? 'text-rose-400'
                                 : isWarning
-                                ? 'bg-amber-400 text-black'
-                                : 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
-                            }`}
+                                ? 'text-amber-300'
+                                : 'text-emerald-400'
+                            }
                           >
                             {isCritical
                               ? `OVERDUE (${longPassAlertMinutes}m+)`
@@ -624,15 +573,16 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                               ? `Check Soon (${warnPassAlertMinutes}m+)`
                               : 'Currently Out'}
                           </span>
-                          <span className="text-xs sm:text-sm font-extrabold px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-200 border border-slate-700">
+                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          <span className="text-slate-300">
                             {st.activeDestination || 'Restroom'}
                           </span>
                         </div>
 
                         <div
-                          className={`font-black text-white tracking-tight truncate ${
+                          className={`font-bold text-white tracking-tight truncate ${
                             singleMode
-                              ? 'text-3xl sm:text-5xl xl:text-6xl'
+                              ? 'text-3xl sm:text-5xl'
                               : 'text-2xl sm:text-3xl'
                           }`}
                         >
@@ -640,9 +590,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                      <div className="flex items-center gap-3.5 shrink-0">
                         <div
-                          className={`font-mono-tabular font-black flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-900 border ${
+                          className={`font-mono-tabular font-bold flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 border ${
                             isCritical
                               ? 'border-rose-500 text-rose-300'
                               : isWarning
@@ -662,9 +612,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={() => void runAction(() => onReturnStudent(st))}
-                          className="px-4 sm:px-5 py-3 sm:py-3.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-sm sm:text-base rounded-2xl flex items-center gap-2 shadow-lg cursor-pointer disabled:cursor-not-allowed transition-transform active:scale-95"
+                          className="min-h-[48px] px-5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-base rounded-2xl flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors"
                         >
-                          <CheckCircle2 className="w-5 h-5" />
+                          <CheckCircle2 className="w-5 h-5 shrink-0" />
                           I&apos;m Back
                         </button>
                       </div>
@@ -676,11 +626,11 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
           </section>
 
           {/* 2. WHO IS NEXT IN LINE */}
-          <section className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-6 flex-1 min-h-0 flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3 shrink-0">
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 flex-1 min-h-0 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4 shrink-0">
               <div className="flex items-center gap-2.5">
-                <ListOrdered className="w-5 h-5 text-amber-400" />
-                <h3 className="text-sm sm:text-base font-black uppercase tracking-wider text-slate-200">
+                <ListOrdered className="w-5 h-5 text-amber-400 shrink-0" />
+                <h3 className="text-base font-bold text-white">
                   Next In Line ({queuedStudents.length})
                 </h3>
               </div>
@@ -703,27 +653,27 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                     );
                   }
                 }}
-                className="flex flex-wrap items-center gap-2"
+                className="flex flex-wrap items-center gap-2.5"
               >
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={queueSearch}
                     onChange={(e) => setQueueSearch(e.target.value)}
                     disabled={selectableStudents.length === 0}
-                    placeholder="Search student..."
+                    placeholder="Find student..."
                     aria-label="Search student to send out or add to line"
-                    className="bg-slate-950 border border-slate-700 rounded-xl pl-8 pr-7 py-1.5 text-xs sm:text-sm font-bold text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 w-40 sm:w-44"
+                    className="min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-8 py-2 text-sm font-medium text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 w-44"
                   />
                   {queueSearch && (
                     <button
                       type="button"
                       onClick={() => setQueueSearch('')}
                       aria-label="Clear student search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -733,7 +683,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   onChange={(e) => setQueuePickerId(e.target.value)}
                   disabled={filteredSelectableStudents.length === 0}
                   aria-label="Select student to send out or add to line"
-                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 max-w-[205px]"
+                  className="min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40 max-w-[220px]"
                 >
                   {selectableStudents.length === 0 ? (
                     <option value="">No eligible students left</option>
@@ -775,9 +725,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                       ? 'Passes are paused right now'
                       : `Send student out for ${selectedDestMeta.label}`
                   }
-                  className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  className="min-h-[42px] px-4 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
                 >
-                  <Ticket className="w-4 h-4" />
+                  <Ticket className="w-4 h-4 shrink-0" />
                   Send Out ({selectedDestMeta.shortLabel})
                 </button>
 
@@ -791,51 +741,53 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                       ? 'No quarter passes remaining to join line'
                       : 'Add student to waiting line'
                   }
-                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  className="min-h-[42px] px-4 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4 shrink-0" />
                   Join Line
                 </button>
               </form>
             </div>
 
             {queuedStudents.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 px-4">
-                <div className="text-xl sm:text-2xl font-black text-slate-400">
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4">
+                <div className="text-xl sm:text-2xl font-bold text-slate-300">
                   No one is waiting in line right now
                 </div>
-                <p className="text-sm text-slate-500 mt-1">
-                  Pick a pass purpose above, then use &ldquo;Send Out&rdquo; or &ldquo;Join Line&rdquo;.
+                <p className="text-sm text-slate-400 mt-1.5">
+                  Choose a pass purpose above, then select Send Out or Join Line.
                 </p>
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
                 {/* #1 UP NEXT Hero Card */}
                 {queuedStudents[0] && (
-                  <div className="rounded-2xl border-2 border-amber-400/80 bg-amber-950/30 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="rounded-2xl border border-amber-400/80 bg-amber-950/25 p-5 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4 min-w-0">
-                      <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-400 text-black font-black text-xl sm:text-2xl font-mono-tabular flex items-center justify-center shrink-0">
+                      <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-400 text-black font-bold text-xl sm:text-2xl font-mono-tabular flex items-center justify-center shrink-0">
                         #1
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-black uppercase tracking-wider text-amber-300">
+                        <div className="text-sm font-semibold text-amber-300">
                           Up Next in Line
                         </div>
-                        <div className="text-2xl sm:text-4xl font-black text-white truncate">
+                        <div className="text-2xl sm:text-3xl font-bold text-white truncate">
                           {queuedStudents[0].name}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2.5 shrink-0">
                       {canSendNext && (
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void runAction(() => onIssuePass(queuedStudents[0], selectedDestination))}
-                          className="px-4 sm:px-5 py-2.5 sm:py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-sm sm:text-base rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                          onClick={() =>
+                            void runAction(() => onIssuePass(queuedStudents[0], selectedDestination))
+                          }
+                          className="min-h-[48px] px-5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-base rounded-xl flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
+                          <CheckCircle2 className="w-5 h-5 shrink-0" />
                           Go Now · {selectedDestMeta.shortLabel}
                         </button>
                       )}
@@ -843,7 +795,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void runAction(() => onRemoveFromQueue(queuedStudents[0].id))}
-                        className="p-2.5 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-400 hover:text-rose-300 rounded-xl border border-slate-700 cursor-pointer disabled:cursor-not-allowed"
+                        className="w-11 h-11 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-300 hover:text-rose-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                         title={`Remove ${queuedStudents[0].name} from line`}
                         aria-label={`Remove ${queuedStudents[0].name} from line`}
                       >
@@ -864,10 +816,10 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                           className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3.5 flex items-center justify-between gap-3"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-10 h-10 rounded-xl bg-slate-800 text-slate-200 font-black text-base font-mono-tabular flex items-center justify-center shrink-0">
+                            <span className="w-10 h-10 rounded-xl bg-slate-800 text-slate-200 font-bold text-base font-mono-tabular flex items-center justify-center shrink-0">
                               #{pos}
                             </span>
-                            <span className="text-lg sm:text-xl font-extrabold text-white truncate">
+                            <span className="text-lg font-bold text-white truncate">
                               {st.name}
                             </span>
                           </div>
@@ -876,7 +828,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                               type="button"
                               disabled={busy}
                               onClick={() => void runAction(() => onMoveQueueUp(st.id))}
-                              className="p-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-amber-300 rounded-xl cursor-pointer disabled:cursor-not-allowed"
+                              className="w-10 h-10 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                               title={`Move ${st.name} up`}
                               aria-label={`Move ${st.name} up`}
                             >
@@ -886,7 +838,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                               type="button"
                               disabled={busy}
                               onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
-                              className="p-2 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-400 hover:text-rose-300 rounded-xl cursor-pointer disabled:cursor-not-allowed"
+                              className="w-10 h-10 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-400 hover:text-rose-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                               title={`Remove ${st.name} from line`}
                               aria-label={`Remove ${st.name} from line`}
                             >
@@ -903,25 +855,25 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
           </section>
         </div>
 
-        {/* RIGHT SIDEBAR: LARGE CLASSROOM STOPLIGHT */}
-        <aside className="bg-slate-900 border-2 border-slate-700/90 rounded-[2rem] p-4 sm:p-5 flex flex-col gap-3.5 min-h-[420px] lg:min-h-0 shadow-2xl">
+        {/* RIGHT SIDEBAR: CLASSROOM STOPLIGHT */}
+        <aside className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 min-h-[420px] lg:min-h-0">
           <div className="flex items-center justify-between px-1 shrink-0">
             <div>
-              <h3 className="text-sm sm:text-base font-black uppercase tracking-wider text-white">
+              <h3 className="text-base font-bold text-white">
                 Pass Stoplight
               </h3>
-              <p className="text-xs text-slate-400 font-semibold">
-                Tap a light to change classroom status
+              <p className="text-sm text-slate-400">
+                Tap a light to update status
               </p>
             </div>
             <span
-              className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider ${STOPLIGHT_STYLES[stoplight].pill}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold ${STOPLIGHT_STYLES[stoplight].badge}`}
             >
-              {stoplight}
+              {PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplight)?.colorName}
             </span>
           </div>
 
-          <div className="flex-1 flex flex-col justify-between gap-3 min-h-0">
+          <div className="flex-1 flex flex-col justify-between gap-3.5 min-h-0">
             {PASS_STOPLIGHT_OPTIONS.map((opt) => {
               const isActive = stoplight === opt.id;
               const style = STOPLIGHT_STYLES[opt.id];
@@ -932,44 +884,32 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   type="button"
                   onClick={() => void onUpdatePassStoplight(opt.id)}
                   aria-pressed={isActive}
-                  className={`flex-1 min-h-0 rounded-2xl border-2 px-4 py-3 sm:px-5 sm:py-4 flex items-center gap-4 text-left transition-all cursor-pointer ${
+                  className={`flex-1 min-h-0 rounded-2xl border px-5 py-4 flex items-center gap-4 text-left transition-colors cursor-pointer ${
                     isActive ? style.activeCard : style.inactiveCard
                   }`}
                 >
-                  {/* Large Glowing Stoplight Lamp */}
                   <div
-                    className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full border-4 shrink-0 flex items-center justify-center transition-all ${
+                    className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full border-4 shrink-0 flex items-center justify-center transition-colors ${
                       isActive ? style.activeLamp : style.inactiveLamp
                     }`}
                   >
-                    {isActive && (
-                      <span className="w-4 h-4 rounded-full bg-white/80" />
-                    )}
+                    {isActive && <span className="w-4 h-4 rounded-full bg-white/85" />}
                   </div>
 
-                  {/* Bold Student-Readable Label */}
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-xs font-black uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                          isActive
-                            ? style.pill
-                            : 'bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {opt.colorName}
-                      </span>
+                    <div className="text-xs font-bold text-slate-400">
+                      {opt.colorName}
                     </div>
                     <div
-                      className={`text-lg sm:text-2xl font-black leading-tight ${
-                        isActive ? style.activeTitle : 'text-slate-300'
+                      className={`text-xl sm:text-2xl font-bold leading-tight ${
+                        isActive ? style.activeTitle : 'text-slate-200'
                       }`}
                     >
                       {opt.ruleTitle}
                     </div>
                     <p
-                      className={`text-xs sm:text-sm font-semibold leading-snug ${
-                        isActive ? style.activeDesc : 'text-slate-500'
+                      className={`text-sm leading-snug ${
+                        isActive ? style.activeDesc : 'text-slate-400'
                       }`}
                     >
                       {opt.ruleDescription}

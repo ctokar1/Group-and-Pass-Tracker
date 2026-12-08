@@ -39,6 +39,7 @@ interface GroupRulesTabProps {
   onDeleteSection: () => Promise<void>;
   onExportBackup: () => Promise<void>;
   onImportBackup: (file: File) => Promise<void>;
+  embedded?: boolean;
 }
 
 const SIZE_PRESETS = [
@@ -69,6 +70,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
   onDeleteSection,
   onExportBackup,
   onImportBackup,
+  embedded = false,
 }) => {
   const [renameValue, setRenameValue] = useState(section?.name || '');
   const [studentAId, setStudentAId] = useState('');
@@ -101,8 +103,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
   const trimmedRename = renameValue.trim();
   const renameUnchanged = !section || trimmedRename === section.name.trim();
 
-  const handleRenameSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitRename = async () => {
     if (!trimmedRename || renameUnchanged) return;
     await onRenameSection(trimmedRename);
   };
@@ -174,6 +175,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                 return (
                   <button
                     key={preset.value}
+                    type="button"
                     onClick={() => onSelectQuickSize(preset.value)}
                     className={`py-2.5 px-2.5 text-xs rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
                       active
@@ -199,6 +201,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                 return (
                   <button
                     key={count}
+                    type="button"
                     onClick={() => onSelectQuickCount(count)}
                     className={`py-2.5 px-2 text-xs rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
                       active
@@ -245,6 +248,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onGenerateGroups}
             className="px-6 py-3 bg-amber-400 hover:bg-amber-300 text-black font-black text-sm rounded-xl flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer"
           >
@@ -435,24 +439,32 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
             )}
           </div>
           <div className="space-y-3">
-            <form onSubmit={handleRenameSubmit} className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <input
                 type="text"
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void submitRename();
+                  }
+                }}
                 maxLength={LIMITS.SECTION_NAME_MAX}
                 placeholder={section ? `Rename "${section.name}"...` : 'Section Name...'}
                 className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
               />
               <button
-                type="submit"
+                type="button"
+                onClick={() => void submitRename()}
                 disabled={!trimmedRename || renameUnchanged}
                 className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 disabled:opacity-60 text-black font-extrabold text-xs rounded-xl border border-transparent disabled:border-slate-700 whitespace-nowrap cursor-pointer transition-colors"
               >
                 Save Name
               </button>
-            </form>
+            </div>
             <button
+              type="button"
               onClick={onDeleteSection}
               disabled={sectionsCount <= 1}
               className="w-full py-2.5 bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-40 text-rose-300 font-bold text-xs rounded-xl border border-rose-800/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
@@ -463,7 +475,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
           </div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 ${embedded ? 'bg-slate-950/70' : ''}`}>
           <h2 className="font-extrabold text-base text-white flex items-center gap-2">
             <Download className="w-4 h-4 text-amber-400" />
             Cloud Backup Export &amp; Restore
@@ -474,6 +486,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
           </p>
           <div className="flex gap-2">
             <button
+              type="button"
               onClick={onExportBackup}
               className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
             >

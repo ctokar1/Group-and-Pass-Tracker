@@ -59,7 +59,7 @@ service cloud.firestore {
         && settings.theme is string && settings.theme.size() >= 1 && settings.theme.size() <= 32
         && settings.theme in ['gold', 'sapphire', 'emerald', 'violet', 'crimson', 'tangerine']
         && settings.defaultTab is string && settings.defaultTab.size() >= 1 && settings.defaultTab.size() <= 32
-        && settings.defaultTab in ['groups', 'roster', 'settings', 'passes', 'history', 'referrals']
+        && settings.defaultTab in ['groups', 'roster', 'passes', 'referrals']
         && settings.defaultQuickSize is int && settings.defaultQuickSize >= 0 && settings.defaultQuickSize <= 12
         && settings.defaultQuickCount is int && settings.defaultQuickCount >= 0 && settings.defaultQuickCount <= 8
         && settings.defaultForceExactCount is bool

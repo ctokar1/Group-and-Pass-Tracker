@@ -79,9 +79,7 @@ import { AuthGate } from './components/AuthGate';
 import { HeaderBar } from './components/HeaderBar';
 import { ColorGroupsTab } from './components/ColorGroupsTab';
 import { ClassRosterTab } from './components/ClassRosterTab';
-import { GroupRulesTab } from './components/GroupRulesTab';
 import { HallPassesTab } from './components/HallPassesTab';
-import { PassHistoryTab } from './components/PassHistoryTab';
 import { PassMonitorBoard } from './components/PassMonitorBoard';
 import { FullScreenPassDisplay } from './components/FullScreenPassDisplay';
 import {
@@ -106,7 +104,7 @@ import {
 } from './components/ReferralsTab';
 import { StudentInfoModal } from './components/StudentInfoModal';
 import { StudentInfoUploadModal } from './components/StudentInfoUploadModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type SettingsSubTab } from './components/SettingsModal';
 import {
   ClearHistoryModal,
   EditPassLogModal,
@@ -142,13 +140,13 @@ export default function App() {
     if (
       saved === 'groups' ||
       saved === 'roster' ||
-      saved === 'settings' ||
       saved === 'passes' ||
-      saved === 'history' ||
       saved === 'referrals'
     ) {
       return saved;
     }
+    if (saved === 'settings') return 'groups';
+    if (saved === 'history') return 'passes';
     return 'passes';
   });
 
@@ -158,6 +156,8 @@ export default function App() {
   const [fistToFiveTrigger, setFistToFiveTrigger] = useState(0);
   const [projectorRulesOpen, setProjectorRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialSubTab, setSettingsInitialSubTab] =
+    useState<SettingsSubTab>('themes');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [addSectionOpen, setAddSectionOpen] = useState(false);
   const [editClassesOpen, setEditClassesOpen] = useState(false);
@@ -236,6 +236,11 @@ export default function App() {
     setActiveTab(tab);
     sessionStorage.setItem('tiger_active_tab', tab);
   };
+
+  const openSettings = useCallback((subTab: SettingsSubTab = 'themes') => {
+    setSettingsInitialSubTab(subTab);
+    setSettingsOpen(true);
+  }, []);
 
   // Auth listener
   useEffect(() => {
@@ -346,18 +351,17 @@ export default function App() {
 
   const migratedRolesDefaultRef = useRef(false);
   useEffect(() => {
-    if (
-      !workspaceReady ||
-      !workspace?.settings ||
-      !teacherEmail ||
-      workspace.settings.rolesOptInDefaulted === true ||
-      migratedRolesDefaultRef.current
-    ) {
+    if (!workspaceReady || !workspace?.settings || !teacherEmail || migratedRolesDefaultRef.current) {
+      return;
+    }
+    const tab = workspace.settings.defaultTab as string | undefined;
+    const hasValidTab = tab === 'groups' || tab === 'roster' || tab === 'passes' || tab === 'referrals';
+    if (workspace.settings.rolesOptInDefaulted === true && hasValidTab) {
       return;
     }
     migratedRolesDefaultRef.current = true;
     void updateWorkspaceSettings(appSettings, teacherEmail).catch(() => {
-      // ignore background migration failure; sanitizer still defaults to false in UI
+      // ignore background migration failure; sanitizer still defaults cleanly in UI
     });
   }, [workspaceReady, workspace?.settings, teacherEmail, appSettings]);
 
@@ -1866,13 +1870,13 @@ export default function App() {
         onOpenSpotlight={handleOpenSpotlight}
         onOpenPopoutTimer={handleOpenPopoutTimer}
         onOpenPassPopout={() => void handleOpenPassPopout()}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings('themes')}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onSignOut={() => void signOutTeacher()}
         onSwitchTab={handleTabChange}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
         {activeTab === 'groups' && (
           <ColorGroupsTab
             section={activeSection}
@@ -1896,6 +1900,7 @@ export default function App() {
             onCopyText={handleCopyGroupsText}
             onExportCSV={handleExportCSV}
             onPrint={() => window.print()}
+            onOpenGroupRules={() => openSettings('group_rules')}
           />
         )}
 
@@ -1940,28 +1945,6 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'settings' && (
-          <GroupRulesTab
-            section={activeSection}
-            students={students}
-            sectionsCount={sections.length}
-            autoRotateRoles={appSettings.autoRotateRoles}
-            avoidRecentPairs={appSettings.avoidRecentPairs}
-            onSelectQuickSize={handleSelectQuickSize}
-            onSelectQuickCount={handleSelectQuickCount}
-            onToggleForceCount={handleToggleForceCount}
-            onToggleAutoRotateRoles={handleToggleAutoRotateRoles}
-            onToggleAvoidRecentPairs={handleToggleAvoidRecentPairs}
-            onUpdatePairRules={handleUpdatePairRules}
-            onGenerateGroups={handleGenerateGroups}
-            onRenameSection={handleRenameSection}
-            onOpenEditClasses={() => setEditClassesOpen(true)}
-            onDeleteSection={handleDeleteSection}
-            onExportBackup={handleExportBackup}
-            onImportBackup={handleImportBackup}
-          />
-        )}
-
         {activeTab === 'passes' && (
           <HallPassesTab
             section={activeSection}
@@ -1984,23 +1967,8 @@ export default function App() {
             onOpenFullScreenPass={() => setFullScreenPassOpen(true)}
             onUpdatePassStoplight={handleUpdatePassStoplight}
             onOpenResetModal={() => setResetModalOpen(true)}
-            onViewFullHistory={() => handleTabChange('history')}
             onOpenStudentHistory={openStudentDocHistory}
-            onOpenReferralEmail={() =>
-              openReferralModal({ defaultInfractions: ['bathroom'] })
-            }
-          />
-        )}
-
-        {activeTab === 'history' && (
-          <PassHistoryTab
-            section={activeSection}
-            students={students}
-            passLogs={passLogs}
-            maxPasses={appSettings.maxQuarterPasses}
-            longPassAlertMinutes={appSettings.longPassAlertMinutes}
-            onReturnStudent={handleReturnStudent}
-            onOpenStudentHistory={openStudentHistory}
+            onOpenStudentHistoryTarget={openStudentHistory}
             onEditLog={setEditingLog}
             onDeleteLog={(log) => void handleDeleteLog(log)}
             onOpenClearHistory={() => setClearHistoryOpen(true)}
@@ -2324,15 +2292,30 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
+        initialSubTab={settingsInitialSubTab}
         settings={appSettings}
         sections={mergedSections}
         sectionsCount={mergedSections.length}
+        activeSection={activeSection}
+        students={students}
         activeSectionName={activeSection?.name}
         onPreviewTheme={(theme) =>
           setPreviewTheme(theme === appSettings.theme ? null : theme)
         }
         onSave={handleSaveSettings}
         onApplyGroupingToAllSections={handleApplyGroupingDefaultsToAll}
+        onSelectQuickSize={handleSelectQuickSize}
+        onSelectQuickCount={handleSelectQuickCount}
+        onToggleForceCount={handleToggleForceCount}
+        onToggleAutoRotateRoles={handleToggleAutoRotateRoles}
+        onToggleAvoidRecentPairs={handleToggleAvoidRecentPairs}
+        onUpdatePairRules={handleUpdatePairRules}
+        onGenerateGroups={handleGenerateGroups}
+        onRenameSection={handleRenameSection}
+        onOpenEditClasses={() => setEditClassesOpen(true)}
+        onDeleteSection={handleDeleteSection}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
         onClose={() => {
           setPreviewTheme(null);
           setSettingsOpen(false);

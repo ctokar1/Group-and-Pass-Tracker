@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
   Ban,
   CheckCircle2,
+  ChevronDown,
   Clock,
   History,
   ListOrdered,
   Lock,
   Mail,
-  MapPin,
   Maximize2,
   Minus,
+  MoreHorizontal,
   PictureInPicture2,
   Plus,
   RotateCcw,
@@ -20,6 +21,7 @@ import {
   Ticket,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import {
   MAX_QUARTER_PASSES,
@@ -32,7 +34,8 @@ import {
   type StudentDoc,
 } from '../types/classroom';
 import { type DeadZoneStatus, formatCountdownMMSS } from '../lib/bellSchedule';
-import { formatDurationExact } from './PassHistoryTab';
+import { formatDurationExact, PassHistoryTab } from './PassHistoryTab';
+import type { StudentHistoryTarget } from './StudentHistoryModal';
 
 interface HallPassesTabProps {
   section: ClassSectionDoc | undefined;
@@ -55,9 +58,16 @@ interface HallPassesTabProps {
   onOpenFullScreenPass: () => void;
   onUpdatePassStoplight: (status: PassStoplightStatus) => Promise<void>;
   onOpenResetModal: () => void;
-  onViewFullHistory: () => void;
   onOpenStudentHistory: (student: StudentDoc) => void;
-  onOpenReferralEmail?: () => void;
+  onOpenStudentHistoryTarget: (target: StudentHistoryTarget) => void;
+  onEditLog: (log: PassLogDoc) => void;
+  onDeleteLog: (log: PassLogDoc) => void;
+  onOpenClearHistory: () => void;
+  onOpenReferralEmail?: (ctx?: {
+    studentId?: string;
+    studentName?: string;
+    defaultOccurrence?: number;
+  }) => void;
 }
 
 function formatLogDateTime(log: PassLogDoc): string {
@@ -72,7 +82,6 @@ function formatLogDateTime(log: PassLogDoc): string {
   return new Date(ms).toLocaleString([], {
     month: 'short',
     day: 'numeric',
-    year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
   });
@@ -99,10 +108,14 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
   onOpenFullScreenPass,
   onUpdatePassStoplight,
   onOpenResetModal,
-  onViewFullHistory,
   onOpenStudentHistory,
+  onOpenStudentHistoryTarget,
+  onEditLog,
+  onDeleteLog,
+  onOpenClearHistory,
   onOpenReferralEmail,
 }) => {
+  const [subView, setSubView] = useState<'live' | 'history'>('live');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDestination, setSelectedDestination] = useState<PassDestination>('Restroom');
   const [deadZoneOverride, setDeadZoneOverride] = useState(false);
@@ -110,6 +123,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [queuePickerId, setQueuePickerId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const runAction = async (fn: () => Promise<void>) => {
     if (busy) return;
@@ -126,9 +142,28 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
+
   const exemptSet = useMemo(() => new Set(exemptDestinations), [exemptDestinations]);
   const isSelectedExempt = exemptSet.has(selectedDestination);
   const stoplightStatus: PassStoplightStatus = section?.passStoplight || 'green';
+  const activeStoplightOption = PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplightStatus);
   const isDeadZoneLocked = Boolean(deadZone?.locked) && !deadZoneOverride && !isSelectedExempt;
 
   const queryText = searchQuery.trim().toLowerCase();
@@ -148,10 +183,10 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
     maxConcurrentPasses > 0 && currentlyOut.length >= maxConcurrentPasses;
   const limitSummaryText =
     maxConcurrentPasses === 0
-      ? 'Unlimited students out at a time'
+      ? 'Unlimited out'
       : maxConcurrentPasses === 1
-      ? '1 student allowed out at a time'
-      : `Up to ${maxConcurrentPasses} students out at a time`;
+      ? '1 student out at a time'
+      : `Up to ${maxConcurrentPasses} out at a time`;
 
   const queuedStudents = useMemo(
     () =>
@@ -192,715 +227,838 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
 
   return (
     <section className="space-y-6">
-      {/* Hall Pass Control Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="font-black text-lg text-white flex items-center gap-2">
-              <span>🚽</span> Quarter Hall Pass &amp; Queue Tracker
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              <strong className="text-amber-300">{limitSummaryText}</strong> · {maxPasses} passes/quarter · Alerts at{' '}
-              <span className="text-amber-300 font-bold">{warnPassAlertMinutes}m</span> &amp;{' '}
-              <span className="text-rose-400 font-bold">{longPassAlertMinutes}m</span>.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search student name..."
-                className="bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 w-48"
-              />
-            </div>
+      {/* Top Toolbar: Sub-view switcher + Primary Full Screen CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div
+            role="tablist"
+            aria-label="Hall pass views"
+            className="inline-flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl"
+          >
             <button
-              onClick={onOpenFullScreenPass}
-              className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-black font-black text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
-              title="Open student-friendly Full Screen Hall Pass & Stoplight Display"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              Full Screen Passes
-            </button>
-            <button
-              onClick={onOpenPassPopout}
-              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
-              title="Open pop-out Restroom Status, Queue & Door Kiosk window"
-            >
-              <PictureInPicture2 className="w-3.5 h-3.5" />
-              Pop Out / Kiosk Window
-            </button>
-            {onOpenReferralEmail && (
-              <button
-                onClick={onOpenReferralEmail}
-                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
-                title="Generate discipline referral & Parent/Guardian email"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                Referrals &amp; Emails
-              </button>
-            )}
-            <button
-              onClick={onOpenResetModal}
-              className="px-3.5 py-2 bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset All for Quarter
-            </button>
-          </div>
-        </div>
-
-        {/* Pass Stoplight Quick Control */}
-        <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-extrabold text-slate-300 mr-1">
-              🚦 Pass Stoplight:
-            </span>
-            {[...PASS_STOPLIGHT_OPTIONS].reverse().map((opt) => {
-              const active = stoplightStatus === opt.id;
-              const dotClass =
-                opt.id === 'green'
-                  ? 'bg-emerald-400'
-                  : opt.id === 'yellow'
-                  ? 'bg-amber-400'
-                  : 'bg-rose-500';
-              const activeBtnClass =
-                opt.id === 'green'
-                  ? 'bg-emerald-950/80 text-emerald-200 border-emerald-400'
-                  : opt.id === 'yellow'
-                  ? 'bg-amber-950/80 text-amber-200 border-amber-400'
-                  : 'bg-rose-950/80 text-rose-200 border-rose-500';
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => void onUpdatePassStoplight(opt.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-2 transition-colors cursor-pointer ${
-                    active
-                      ? activeBtnClass
-                      : 'bg-slate-950 hover:bg-slate-800 text-slate-400 border-slate-800'
-                  }`}
-                >
-                  <span className={`w-2.5 h-2.5 rounded-full ${dotClass}`} />
-                  <span>{opt.ruleTitle}</span>
-                </button>
-              );
-            })}
-          </div>
-          <span className="text-xs text-slate-400 font-semibold">
-            {PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplightStatus)?.ruleDescription}
-          </span>
-        </div>
-
-        {/* Destination Tag Selector */}
-        <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-extrabold text-slate-300 flex items-center gap-1.5 mr-1">
-              <MapPin className="w-3.5 h-3.5 text-amber-400" />
-              Pass Destination:
-            </span>
-            {PASS_DESTINATIONS.map((dest) => {
-              const active = selectedDestination === dest.id;
-              const exempt = exemptSet.has(dest.id);
-              return (
-                <button
-                  key={dest.id}
-                  type="button"
-                  onClick={() => setSelectedDestination(dest.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-amber-400 text-black border-amber-300'
-                      : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700'
-                  }`}
-                >
-                  <span>{dest.label}</span>
-                  {exempt && (
-                    <span
-                      className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
-                        active
-                          ? 'bg-black/15 text-black'
-                          : 'bg-emerald-500/20 text-emerald-300'
-                      }`}
-                    >
-                      No Ticket
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          {isSelectedExempt && (
-            <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {selectedDestination} logs to history without deducting a ticket
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Bell-Schedule Dead Zone Lockout Banner */}
-      {deadZone?.locked && (
-        <div
-          className={`rounded-2xl p-4 border-2 flex flex-wrap items-center justify-between gap-3 ${
-            deadZoneOverride
-              ? 'bg-slate-900 border-amber-500/50'
-              : 'bg-rose-950/45 border-rose-500'
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                deadZoneOverride
-                  ? 'bg-amber-400/20 text-amber-300'
-                  : 'bg-rose-500/25 text-rose-300'
+              type="button"
+              role="tab"
+              aria-selected={subView === 'live'}
+              onClick={() => setSubView('live')}
+              className={`min-h-[40px] px-4 rounded-lg font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                subView === 'live'
+                  ? 'bg-amber-400 text-black'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
-              {deadZoneOverride ? <Unlock className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
-            </div>
-            <div>
-              <h3 className="font-black text-sm text-white flex items-center gap-2">
-                <span>
-                  {deadZoneOverride
-                    ? 'Dead Zone Lockout Overridden by Teacher'
-                    : `Hallway Dead Zone Active — ${deadZone.reason}`}
+              <span>Live Passes</span>
+              {currentlyOut.length > 0 && (
+                <span className="font-mono-tabular text-xs font-bold opacity-85">
+                  ({currentlyOut.length} out)
                 </span>
-                <span className="px-2 py-0.5 rounded-lg bg-slate-950 text-amber-300 font-mono-tabular text-xs border border-slate-800">
-                  Unlocks in {formatCountdownMMSS(deadZone.unlockCountdownSeconds)}
-                </span>
-              </h3>
-              <p className="text-xs text-slate-300 mt-0.5">
-                {deadZone.windowLabel}. Standard passes are paused (Nurse/Counselor remain available).
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setDeadZoneOverride((v) => !v)}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs border cursor-pointer transition-colors ${
-              deadZoneOverride
-                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                : 'bg-amber-400 hover:bg-amber-300 text-black border-amber-300'
-            }`}
-          >
-            {deadZoneOverride ? 'Re-Enable Lockout' : 'Teacher Override'}
-          </button>
-        </div>
-      )}
-
-      {/* Currently Out Live Banner (Two-Stage Visual Alerts) */}
-      {currentlyOut.length > 0 && (
-        <div className="bg-amber-950/35 border-2 border-amber-500/75 rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="relative flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-500" />
-              </span>
-              <h3 className="font-black text-sm text-amber-300 tracking-wide">
-                {currentlyOut.length === 1
-                  ? 'Student Currently Out of Room'
-                  : `${currentlyOut.length} Students Currently Out of Room`}{' '}
-                ({maxConcurrentPasses === 0
-                  ? 'Unlimited Limit'
-                  : atOutLimit
-                  ? `${currentlyOut.length}/${maxConcurrentPasses} Limit Reached`
-                  : `${currentlyOut.length}/${maxConcurrentPasses} Slots Used`})
-              </h3>
-            </div>
-            <span className="px-2.5 py-0.5 bg-amber-400 text-black font-black text-xs rounded-lg font-mono-tabular">
-              {maxConcurrentPasses === 0
-                ? `${currentlyOut.length} Out`
-                : `${currentlyOut.length}/${maxConcurrentPasses} Out`}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-            {currentlyOut.map((st) => {
-              const elapsedSeconds = Math.max(0, Math.floor((nowMs - st.outTimestamp) / 1000));
-              const isCritical = elapsedSeconds >= longPassAlertMinutes * 60;
-              const isWarning = !isCritical && elapsedSeconds >= warnPassAlertMinutes * 60;
-              const destLabel = st.activeDestination || 'Restroom';
-
-              return (
-                <div
-                  key={st.id}
-                  className={`bg-slate-900 border-2 rounded-xl p-3 flex items-center justify-between gap-2 ${
-                    isCritical
-                      ? 'border-rose-500 bg-rose-950/30 animate-pulse'
-                      : isWarning
-                      ? 'border-amber-400 bg-amber-950/25'
-                      : 'border-amber-400/70'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-black text-xs text-white truncate">{st.name}</span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 shrink-0">
-                        {destLabel}
-                      </span>
-                    </div>
-                    <span
-                      className={`text-[11px] font-extrabold font-mono-tabular flex items-center gap-1 mt-1 ${
-                        isCritical
-                          ? 'text-rose-400'
-                          : isWarning
-                          ? 'text-amber-300'
-                          : 'text-emerald-300'
-                      }`}
-                    >
-                      {isCritical ? (
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
-                      ) : (
-                        <Clock className="w-3 h-3 shrink-0" />
-                      )}
-                      {isCritical ? 'OVERDUE · ' : isWarning ? 'Check Soon · ' : 'Out '}
-                      {formatDurationExact(elapsedSeconds)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => onOpenStudentHistory(st)}
-                      className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 rounded-lg border border-slate-700 cursor-pointer"
-                      title={`View pass history for ${st.name}`}
-                      aria-label={`View pass history for ${st.name}`}
-                    >
-                      <History className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      disabled={busy}
-                      onClick={() => void runAction(() => onReturnStudent(st))}
-                      className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Return
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Who's Next Restroom Queue Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <ListOrdered className="w-4 h-4 text-amber-400" />
-            <h3 className="font-extrabold text-sm text-white">
-              Restroom Line — Who&apos;s Next ({queuedStudents.length})
-            </h3>
-            {!atOutLimit && queuedStudents[0] && (
-              <span className="text-xs font-bold text-emerald-400">
-                · Open slot ready for {queuedStudents[0].name}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={queuePickerId || (eligibleToQueue[0]?.id ?? '')}
-              onChange={(e) => setQueuePickerId(e.target.value)}
-              disabled={eligibleToQueue.length === 0}
-              aria-label="Select student to add to restroom line"
-              className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-40"
-            >
-              {eligibleToQueue.length === 0 ? (
-                <option value="">No eligible students left</option>
-              ) : (
-                eligibleToQueue.map((st) => {
-                  const left = Math.max(0, maxPasses - st.passesUsed);
-                  return (
-                    <option key={st.id} value={st.id}>
-                      {st.name} ({left}/{maxPasses} left)
-                    </option>
-                  );
-                })
               )}
-            </select>
-            <button
-              onClick={() => {
-                const targetId = queuePickerId || eligibleToQueue[0]?.id;
-                if (targetId) {
-                  void runAction(() => onAddToQueue(targetId)).then(() => setQueuePickerId(''));
-                }
-              }}
-              disabled={busy || eligibleToQueue.length === 0}
-              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add to Line
             </button>
-            {queuedStudents.length > 0 && (
-              <button
-                disabled={busy}
-                onClick={() => void runAction(() => onClearQueue())}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-rose-300 text-xs font-bold rounded-xl border border-slate-700 cursor-pointer disabled:cursor-not-allowed"
-              >
-                Clear Line
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'history'}
+              onClick={() => setSubView('history')}
+              className={`min-h-[40px] px-4 rounded-lg font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                subView === 'history'
+                  ? 'bg-amber-400 text-black'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <History className="w-4 h-4 shrink-0" />
+              <span>Pass History</span>
+              <span className="font-mono-tabular text-xs opacity-80">
+                ({passLogs.length})
+              </span>
+            </button>
           </div>
+
+          <p className="hidden md:block text-sm text-slate-400 tabular-nums">
+            {limitSummaryText} · {maxPasses} passes/quarter · Alerts at {warnPassAlertMinutes}m &amp; {longPassAlertMinutes}m
+          </p>
         </div>
 
-        {queuedStudents.length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {queuedStudents.map((st, idx) => (
-              <div
-                key={st.id}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs ${
-                  idx === 0
-                    ? 'bg-amber-950/35 border-amber-400/70'
-                    : 'bg-slate-950 border-slate-800'
-                }`}
+        {subView === 'live' && (
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenFullScreenPass}
+              className="min-h-[44px] px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-black font-bold text-sm rounded-xl flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              title="Open student-friendly Full Screen Hall Pass and Stoplight display"
+            >
+              <Maximize2 className="w-4 h-4 shrink-0" />
+              Full Screen Passes
+            </button>
+
+            <div className="relative" ref={moreMenuRef}>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((prev) => !prev)}
+                aria-expanded={moreMenuOpen}
+                aria-haspopup="menu"
+                aria-label="More hall pass actions"
+                className="min-h-[44px] px-3.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 font-semibold text-sm rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <span
-                  className={`px-1.5 py-0.5 rounded font-black text-[11px] font-mono-tabular ${
-                    idx === 0
-                      ? 'bg-amber-400 text-black'
-                      : 'bg-slate-800 text-slate-300'
+                <MoreHorizontal className="w-4 h-4 shrink-0" />
+                <span>More</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform ${
+                    moreMenuOpen ? 'rotate-180' : ''
                   }`}
+                />
+              </button>
+
+              {moreMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-60 bg-slate-900 border border-slate-700 rounded-xl shadow-xl py-1.5 z-40"
                 >
-                  #{idx + 1}
-                </span>
-                <span className="font-bold text-white">{st.name}</span>
-                {!atOutLimit && idx === 0 && !isDeadZoneLocked && (st.passesUsed < maxPasses || isSelectedExempt) && (
                   <button
-                    disabled={busy}
-                    onClick={() => void runAction(() => onIssuePass(st, selectedDestination))}
-                    className="px-2 py-0.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-[11px] rounded-md cursor-pointer disabled:cursor-not-allowed"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onOpenPassPopout();
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
                   >
-                    Send Next
+                    <PictureInPicture2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    Pop Out Kiosk Window
                   </button>
-                )}
-                {idx > 0 && (
-                  <button
-                    disabled={busy}
-                    onClick={() => void runAction(() => onMoveQueueUp(st.id))}
-                    className="text-slate-400 hover:text-amber-300 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                    title={`Move ${st.name} up`}
-                    aria-label={`Move ${st.name} up`}
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  disabled={busy}
-                  onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
-                  className="text-slate-500 hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                  title={`Remove ${st.name} from line`}
-                  aria-label={`Remove ${st.name} from line`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Alphabetical Pass Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-        {filteredRoster.length === 0 ? (
-          <div className="col-span-full py-10 text-center bg-slate-900 border border-slate-800 rounded-2xl text-slate-500 font-bold text-xs">
-            No matching students found in {section?.name || 'this period'}.
-          </div>
-        ) : (
-          filteredRoster.map((st) => {
-            const passesRemaining = Math.max(0, maxPasses - st.passesUsed);
-            const isMax = passesRemaining <= 0;
-            const isOut = st.outTimestamp > 0;
-            const elapsedSeconds = isOut ? Math.max(0, Math.floor((nowMs - st.outTimestamp) / 1000)) : 0;
-            const isCritical = isOut && elapsedSeconds >= longPassAlertMinutes * 60;
-            const queueIndex = queuedIndexMap.get(st.id);
-            const isInLine = typeof queueIndex === 'number';
-            const canExemptOverrideMax = isSelectedExempt && !isOut;
-
-            return (
-              <div
-                key={st.id}
-                className={`bg-slate-900 border rounded-xl p-3 flex flex-col justify-between space-y-2.5 transition-colors ${
-                  isCritical
-                    ? 'border-rose-500 bg-rose-950/25'
-                    : isOut
-                    ? 'border-amber-400 bg-amber-950/20'
-                    : isMax
-                    ? 'border-rose-500/60 bg-rose-950/20'
-                    : isInLine
-                    ? 'border-sky-500/60 bg-sky-950/15'
-                    : 'border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                {/* Name & +/- Controls */}
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-extrabold text-xs text-white truncate" title={st.name}>
-                    {st.name}
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
+                  {onOpenReferralEmail && (
                     <button
-                      onClick={() => onAdjustPassCount(st, 1)}
-                      disabled={passesRemaining <= 0}
-                      className="w-5 h-5 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-amber-300 rounded flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-                      title="Remove 1 pass"
-                      aria-label={`Remove 1 pass for ${st.name}`}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onOpenReferralEmail();
+                      }}
+                      className="w-full px-4 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
                     >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <button
-                      onClick={() => onAdjustPassCount(st, -1)}
-                      disabled={passesRemaining >= maxPasses}
-                      className="w-5 h-5 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-amber-300 rounded flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-                      title="Restore 1 pass"
-                      aria-label={`Restore 1 pass for ${st.name}`}
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Ticket Visuals + Counter */}
-                <div className="flex items-center justify-between border-t border-b border-slate-800/80 py-1.5 px-0.5 min-h-[30px]">
-                  <div
-                    className="flex items-center gap-0.5 flex-wrap"
-                    aria-label={`${passesRemaining} of ${maxPasses} passes remaining`}
-                  >
-                    {passesRemaining === 0 ? (
-                      <span className="text-[11px] font-semibold text-rose-400/90">
-                        No passes left
-                      </span>
-                    ) : (
-                      Array.from({ length: passesRemaining }, (_, idx) => (
-                        <span
-                          key={idx}
-                          className="text-xs"
-                          title="Pass Available"
-                        >
-                          🎟️
-                        </span>
-                      ))
-                    )}
-                  </div>
-                  <span
-                    className={`text-[11px] font-black font-mono-tabular ${
-                      isMax ? 'text-rose-400' : 'text-amber-300'
-                    }`}
-                  >
-                    {passesRemaining}/{maxPasses}
-                  </span>
-                </div>
-
-                {/* Action Button + Individual History Button */}
-                <div className="flex items-center gap-1.5">
-                  {isOut ? (
-                    <button
-                      disabled={busy}
-                      onClick={() => void runAction(() => onReturnStudent(st))}
-                      className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 font-mono-tabular cursor-pointer disabled:cursor-not-allowed min-w-0"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Return ({formatDurationExact(elapsedSeconds)})</span>
-                    </button>
-                  ) : isMax && !canExemptOverrideMax ? (
-                    <button
-                      disabled
-                      className="flex-1 py-1.5 bg-rose-950 text-rose-400 border border-rose-500/40 font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 cursor-not-allowed min-w-0"
-                    >
-                      <Ban className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Limit Reached</span>
-                    </button>
-                  ) : isDeadZoneLocked ? (
-                    <button
-                      disabled
-                      className="flex-1 py-1.5 bg-slate-800/70 text-rose-300 border border-rose-500/30 font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 cursor-not-allowed font-mono-tabular min-w-0"
-                      title="Locked during bell-schedule dead zone"
-                    >
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">
-                        {formatCountdownMMSS(deadZone?.unlockCountdownSeconds || 0)}
-                      </span>
-                    </button>
-                  ) : atOutLimit ? (
-                    isInLine ? (
-                      <button
-                        disabled={busy}
-                        onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
-                        className="flex-1 py-1.5 bg-sky-950/70 hover:bg-rose-950/60 disabled:opacity-40 text-sky-300 hover:text-rose-300 border border-sky-500/50 font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed min-w-0"
-                        title="Click to remove from restroom line"
-                      >
-                        <ListOrdered className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">In Line (#{queueIndex! + 1})</span>
-                      </button>
-                    ) : (
-                      <button
-                        disabled={busy}
-                        onClick={() => void runAction(() => onAddToQueue(st.id))}
-                        className="flex-1 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black disabled:opacity-40 text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed min-w-0"
-                        title={`Max ${maxConcurrentPasses} out at a time — add to restroom line`}
-                      >
-                        <ListOrdered className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Add to Line</span>
-                      </button>
-                    )
-                  ) : (
-                    <button
-                      disabled={busy}
-                      onClick={() => void runAction(() => onIssuePass(st, selectedDestination))}
-                      className="flex-1 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black disabled:opacity-40 text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed min-w-0"
-                    >
-                      <Ticket className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {isInLine ? `Go (#${queueIndex! + 1})` : selectedDestination}
-                      </span>
+                      <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+                      Referrals &amp; Emails
                     </button>
                   )}
+                  <div className="my-1 border-t border-slate-800" />
                   <button
-                    onClick={() => onOpenStudentHistory(st)}
-                    className="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 border border-slate-700 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                    title={`View pass history for ${st.name}`}
-                    aria-label={`View pass history for ${st.name}`}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onOpenResetModal();
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-sm font-medium text-rose-400 hover:bg-rose-950/50 flex items-center gap-2.5 cursor-pointer"
                   >
-                    <History className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    Reset Quarter Passes
                   </button>
                 </div>
-              </div>
-            );
-          })
+              )}
+            </div>
+          </div>
         )}
       </div>
 
-      {/* Live Shared Pass History Log */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-amber-400" />
-            <h3 className="font-extrabold text-sm text-white">
-              Live Pass Activity Log
-            </h3>
-            <span className="text-xs text-slate-400">
-              · Synced across c_tokar@chuh.org &amp; J_kravitz@chuh.org
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg text-xs">
-              <button
-                onClick={() => setShowAllLogs(false)}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                  !showAllLogs ? 'bg-amber-400 text-black' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                This Period
-              </button>
-              <button
-                onClick={() => setShowAllLogs(true)}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                  showAllLogs ? 'bg-amber-400 text-black' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                All Periods
-              </button>
-            </div>
-            <button
-              onClick={onViewFullHistory}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-lg border border-slate-700 whitespace-nowrap cursor-pointer"
-            >
-              Full History →
-            </button>
-          </div>
-        </div>
-
-        {visibleLogs.length === 0 ? (
-          <p className="text-xs text-slate-500 py-4 text-center">
-            No hall pass events recorded yet. Issued, returned, and adjusted passes appear here in real time.
-          </p>
-        ) : (
-          <div className="overflow-x-auto max-h-64 overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="py-2 pr-3 font-semibold">Student</th>
-                  <th className="py-2 px-3 font-semibold">Period</th>
-                  <th className="py-2 px-3 font-semibold">Destination</th>
-                  <th className="py-2 px-3 font-semibold">Action &amp; Time Out</th>
-                  <th className="py-2 px-3 font-semibold text-right">Passes Left</th>
-                  <th className="py-2 px-3 font-semibold">Teacher</th>
-                  <th className="py-2 pl-3 font-semibold text-right">Date &amp; Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {visibleLogs.slice(0, 30).map((log) => {
-                  const secs =
-                    typeof log.durationSeconds === 'number'
-                      ? log.durationSeconds
-                      : log.durationMinutes * 60;
-                  const passesLeftAfter = Math.max(0, maxPasses - log.passesUsedAfter);
+      {subView === 'history' ? (
+        <PassHistoryTab
+          section={section}
+          students={students}
+          passLogs={passLogs}
+          maxPasses={maxPasses}
+          longPassAlertMinutes={longPassAlertMinutes}
+          onReturnStudent={onReturnStudent}
+          onOpenStudentHistory={onOpenStudentHistoryTarget}
+          onEditLog={onEditLog}
+          onDeleteLog={onDeleteLog}
+          onOpenClearHistory={onOpenClearHistory}
+          onOpenReferralEmail={onOpenReferralEmail}
+        />
+      ) : (
+        <>
+          {/* Quick Controls: Search, Destination & Stoplight */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              {/* Destination Selector */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-slate-300 mr-1">
+                  Destination:
+                </span>
+                {PASS_DESTINATIONS.map((dest) => {
+                  const active = selectedDestination === dest.id;
                   return (
-                    <tr key={log.id} className="hover:bg-slate-950/60">
-                      <td className="py-2 pr-3 font-bold text-white whitespace-nowrap">
-                        <button
-                          onClick={() => {
-                            const match = students.find((s) => s.id === log.studentId);
-                            if (match) {
-                              onOpenStudentHistory(match);
-                            } else {
-                              onViewFullHistory();
-                            }
-                          }}
-                          className="hover:text-amber-300 hover:underline inline-flex items-center gap-1 cursor-pointer text-left"
-                          title={`View pass history for ${log.studentName}`}
-                        >
-                          <span>{log.studentName}</span>
-                          <History className="w-3 h-3 text-slate-500" />
-                        </button>
-                      </td>
-                      <td className="py-2 px-3 text-slate-400 whitespace-nowrap">{log.sectionName}</td>
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        <span className="text-slate-200 font-semibold">
-                          {log.destination || 'Restroom'}
-                        </span>
-                        {log.quotaExempt && (
-                          <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                            Exempt
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        <span
-                          className={`font-bold ${
-                            log.action === 'issued'
-                              ? 'text-amber-300'
-                              : log.action === 'returned'
-                              ? 'text-emerald-400'
-                              : log.action === 'reset'
-                              ? 'text-rose-400'
-                              : 'text-slate-300'
-                          }`}
-                        >
-                          {log.action === 'issued' && 'Issued Pass'}
-                          {log.action === 'returned' &&
-                            `Returned (${formatDurationExact(secs)} out)`}
-                          {log.action === 'adjusted' && 'Adjusted Count'}
-                          {log.action === 'reset' && 'Quarter Reset'}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono-tabular text-slate-200 whitespace-nowrap">
-                        {passesLeftAfter}/{maxPasses}
-                      </td>
-                      <td className="py-2 px-3 text-slate-400 whitespace-nowrap">{log.actorEmail}</td>
-                      <td className="py-2 pl-3 text-right font-mono-tabular text-slate-400 whitespace-nowrap">
-                        {formatLogDateTime(log)}
-                      </td>
-                    </tr>
+                    <button
+                      key={dest.id}
+                      type="button"
+                      onClick={() => setSelectedDestination(dest.id)}
+                      aria-pressed={active}
+                      className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-amber-400 text-black border-amber-300 font-bold'
+                          : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-800'
+                      }`}
+                    >
+                      {dest.label}
+                    </button>
                   );
                 })}
-              </tbody>
-            </table>
+                {isSelectedExempt && (
+                  <span className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1.5 ml-1">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    Does not use a pass ticket
+                  </span>
+                )}
+              </div>
+
+              {/* Search Input */}
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Find student..."
+                  aria-label="Filter students in hall passes"
+                  className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-9 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Stoplight Row */}
+            <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-slate-300 mr-1">
+                  Stoplight:
+                </span>
+                {[...PASS_STOPLIGHT_OPTIONS].reverse().map((opt) => {
+                  const active = stoplightStatus === opt.id;
+                  const dotClass =
+                    opt.id === 'green'
+                      ? 'bg-emerald-400'
+                      : opt.id === 'yellow'
+                      ? 'bg-amber-400'
+                      : 'bg-rose-500';
+                  const activeBtnClass =
+                    opt.id === 'green'
+                      ? 'bg-emerald-950/80 text-emerald-200 border-emerald-400'
+                      : opt.id === 'yellow'
+                      ? 'bg-amber-950/80 text-amber-200 border-amber-400'
+                      : 'bg-rose-950/80 text-rose-200 border-rose-500';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => void onUpdatePassStoplight(opt.id)}
+                      aria-pressed={active}
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? activeBtnClass
+                          : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}`} />
+                      <span>{opt.ruleTitle}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeStoplightOption && (
+                <p className="text-sm text-slate-400">
+                  {activeStoplightOption.ruleDescription}
+                </p>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* Bell-Schedule Dead Zone Lockout Banner */}
+          {deadZone?.locked && (
+            <div
+              className={`rounded-2xl p-5 border flex flex-wrap items-center justify-between gap-4 ${
+                deadZoneOverride
+                  ? 'bg-slate-900 border-amber-500/60'
+                  : 'bg-rose-950/40 border-rose-500/80'
+              }`}
+            >
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    deadZoneOverride
+                      ? 'bg-amber-400/20 text-amber-300'
+                      : 'bg-rose-500/20 text-rose-300'
+                  }`}
+                >
+                  {deadZoneOverride ? (
+                    <Unlock className="w-5 h-5" />
+                  ) : (
+                    <Lock className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-white flex flex-wrap items-center gap-2">
+                    <span>
+                      {deadZoneOverride
+                        ? 'Dead Zone Lockout Overridden'
+                        : `Hallway Dead Zone Active — ${deadZone.reason}`}
+                    </span>
+                    <span className="font-mono-tabular text-sm text-amber-300 font-semibold">
+                      · Unlocks in {formatCountdownMMSS(deadZone.unlockCountdownSeconds)}
+                    </span>
+                  </h3>
+                  <p className="text-sm text-slate-300 mt-0.5">
+                    {deadZone.windowLabel}. Standard passes are paused (Nurse and Counselor remain available).
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDeadZoneOverride((v) => !v)}
+                className={`min-h-[42px] px-4 py-2 rounded-xl font-bold text-sm cursor-pointer transition-colors whitespace-nowrap ${
+                  deadZoneOverride
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-100'
+                    : 'bg-amber-400 hover:bg-amber-300 text-black'
+                }`}
+              >
+                {deadZoneOverride ? 'Re-Enable Lockout' : 'Teacher Override'}
+              </button>
+            </div>
+          )}
+
+          {/* Currently Out Strip */}
+          {currentlyOut.length > 0 && (
+            <div className="bg-amber-950/25 border border-amber-500/60 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-base text-amber-200">
+                  Currently Out of Class
+                </h3>
+                <span className="font-mono-tabular text-sm font-semibold text-amber-300">
+                  {maxConcurrentPasses === 0
+                    ? `${currentlyOut.length} out`
+                    : `${currentlyOut.length} of ${maxConcurrentPasses} slots used`}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {currentlyOut.map((st) => {
+                  const elapsedSeconds = Math.max(0, Math.floor((nowMs - st.outTimestamp) / 1000));
+                  const isCritical = elapsedSeconds >= longPassAlertMinutes * 60;
+                  const isWarning = !isCritical && elapsedSeconds >= warnPassAlertMinutes * 60;
+                  const destLabel = st.activeDestination || 'Restroom';
+
+                  return (
+                    <div
+                      key={st.id}
+                      className={`bg-slate-900 border rounded-2xl p-4 flex items-center justify-between gap-3 ${
+                        isCritical
+                          ? 'border-rose-500 bg-rose-950/35'
+                          : isWarning
+                          ? 'border-amber-400 bg-amber-950/25'
+                          : 'border-slate-700'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-base text-white truncate">
+                          {st.name}
+                        </div>
+                        <div
+                          className={`text-sm font-semibold font-mono-tabular flex items-center gap-1.5 mt-1 ${
+                            isCritical
+                              ? 'text-rose-400'
+                              : isWarning
+                              ? 'text-amber-300'
+                              : 'text-emerald-400'
+                          }`}
+                        >
+                          {isCritical ? (
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <Clock className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>
+                            {destLabel} ·{' '}
+                            {isCritical ? 'Overdue ' : isWarning ? 'Check soon · ' : ''}
+                            {formatDurationExact(elapsedSeconds)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onOpenStudentHistory(st)}
+                          className="w-10 h-10 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 rounded-xl flex items-center justify-center cursor-pointer transition-colors"
+                          title={`View pass history for ${st.name}`}
+                          aria-label={`View pass history for ${st.name}`}
+                        >
+                          <History className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void runAction(() => onReturnStudent(st))}
+                          className="min-h-[40px] px-4 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          Return
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Restroom Line ("Who's Next") */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-base text-white flex items-center gap-2">
+                  <ListOrdered className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Restroom Line ({queuedStudents.length})</span>
+                </h3>
+                {!atOutLimit && queuedStudents[0] && (
+                  <p className="text-sm font-medium text-emerald-400 mt-0.5">
+                    Slot ready for {queuedStudents[0].name}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={queuePickerId || (eligibleToQueue[0]?.id ?? '')}
+                  onChange={(e) => setQueuePickerId(e.target.value)}
+                  disabled={eligibleToQueue.length === 0}
+                  aria-label="Select student to add to restroom line"
+                  className="min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-45"
+                >
+                  {eligibleToQueue.length === 0 ? (
+                    <option value="">No eligible students left</option>
+                  ) : (
+                    eligibleToQueue.map((st) => {
+                      const left = Math.max(0, maxPasses - st.passesUsed);
+                      return (
+                        <option key={st.id} value={st.id}>
+                          {st.name} ({left}/{maxPasses} left)
+                        </option>
+                      );
+                    })
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = queuePickerId || eligibleToQueue[0]?.id;
+                    if (targetId) {
+                      void runAction(() => onAddToQueue(targetId)).then(() =>
+                        setQueuePickerId('')
+                      );
+                    }
+                  }}
+                  disabled={busy || eligibleToQueue.length === 0}
+                  className="min-h-[42px] px-4 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  Add to Line
+                </button>
+                {queuedStudents.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void runAction(() => onClearQueue())}
+                    className="min-h-[42px] px-3.5 bg-slate-950 hover:bg-slate-800 disabled:opacity-40 text-slate-300 hover:text-rose-300 border border-slate-800 text-sm font-semibold rounded-xl cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    Clear Line
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {queuedStudents.length > 0 && (
+              <div className="flex flex-wrap gap-2.5">
+                {queuedStudents.map((st, idx) => (
+                  <div
+                    key={st.id}
+                    className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-sm ${
+                      idx === 0
+                        ? 'bg-amber-950/30 border-amber-400/70'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    <span
+                      className={`font-bold font-mono-tabular ${
+                        idx === 0 ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </span>
+                    <span className="font-bold text-white">{st.name}</span>
+
+                    {!atOutLimit &&
+                      idx === 0 &&
+                      !isDeadZoneLocked &&
+                      (st.passesUsed < maxPasses || isSelectedExempt) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(() => onIssuePass(st, selectedDestination))
+                          }
+                          className="min-h-[34px] px-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-xs rounded-lg cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                        >
+                          Send Next
+                        </button>
+                      )}
+                    {idx > 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void runAction(() => onMoveQueueUp(st.id))}
+                        className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-800 text-slate-300 hover:text-amber-300 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                        title={`Move ${st.name} up`}
+                        aria-label={`Move ${st.name} up`}
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
+                      className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-800 text-slate-400 hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      title={`Remove ${st.name} from line`}
+                      aria-label={`Remove ${st.name} from line`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Spacious Student Pass Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {filteredRoster.length === 0 ? (
+              <div className="col-span-full py-12 text-center bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 text-sm">
+                No matching students found in {section?.name || 'this period'}.
+              </div>
+            ) : (
+              filteredRoster.map((st) => {
+                const passesRemaining = Math.max(0, maxPasses - st.passesUsed);
+                const isMax = passesRemaining <= 0;
+                const isOut = st.outTimestamp > 0;
+                const elapsedSeconds = isOut
+                  ? Math.max(0, Math.floor((nowMs - st.outTimestamp) / 1000))
+                  : 0;
+                const isCritical = isOut && elapsedSeconds >= longPassAlertMinutes * 60;
+                const queueIndex = queuedIndexMap.get(st.id);
+                const isInLine = typeof queueIndex === 'number';
+                const canExemptOverrideMax = isSelectedExempt && !isOut;
+
+                return (
+                  <div
+                    key={st.id}
+                    className={`bg-slate-900 border rounded-2xl p-4 flex flex-col justify-between gap-4 transition-colors ${
+                      isCritical
+                        ? 'border-rose-500 bg-rose-950/20'
+                        : isOut
+                        ? 'border-amber-400 bg-amber-950/15'
+                        : isMax
+                        ? 'border-rose-500/50 bg-rose-950/10'
+                        : isInLine
+                        ? 'border-sky-500/60 bg-sky-950/15'
+                        : 'border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    {/* Header: Name & History */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div
+                          className="font-bold text-base text-white truncate"
+                          title={st.name}
+                        >
+                          {st.name}
+                        </div>
+                        <div
+                          className={`text-sm font-mono-tabular mt-0.5 ${
+                            isMax ? 'text-rose-400 font-semibold' : 'text-slate-400'
+                          }`}
+                        >
+                          {passesRemaining === 0
+                            ? '0 passes left'
+                            : `${passesRemaining} of ${maxPasses} left`}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudentHistory(st)}
+                        className="w-9 h-9 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-amber-300 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                        title={`View pass history for ${st.name}`}
+                        aria-label={`View pass history for ${st.name}`}
+                      >
+                        <History className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Controls: Pass Adjustment Steppers & Primary Action */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span>Adjust passes</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onAdjustPassCount(st, 1)}
+                            disabled={passesRemaining <= 0}
+                            className="w-9 h-9 bg-slate-950 hover:bg-slate-800 border border-slate-800 disabled:opacity-35 text-slate-200 hover:text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+                            title="Use 1 pass"
+                            aria-label={`Remove 1 pass for ${st.name}`}
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onAdjustPassCount(st, -1)}
+                            disabled={passesRemaining >= maxPasses}
+                            className="w-9 h-9 bg-slate-950 hover:bg-slate-800 border border-slate-800 disabled:opacity-35 text-slate-200 hover:text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+                            title="Restore 1 pass"
+                            aria-label={`Restore 1 pass for ${st.name}`}
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOut ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void runAction(() => onReturnStudent(st))}
+                          className="w-full min-h-[44px] px-4 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold text-sm rounded-xl flex items-center justify-center gap-2 font-mono-tabular cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>Return · {formatDurationExact(elapsedSeconds)}</span>
+                        </button>
+                      ) : isMax && !canExemptOverrideMax ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full min-h-[44px] px-4 bg-rose-950/60 text-rose-300 border border-rose-500/40 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed"
+                        >
+                          <Ban className="w-4 h-4 shrink-0" />
+                          <span>Limit Reached</span>
+                        </button>
+                      ) : isDeadZoneLocked ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full min-h-[44px] px-4 bg-slate-800 text-rose-300 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed font-mono-tabular"
+                          title="Locked during bell-schedule dead zone"
+                        >
+                          <Lock className="w-4 h-4 shrink-0" />
+                          <span>
+                            Locked · {formatCountdownMMSS(deadZone?.unlockCountdownSeconds || 0)}
+                          </span>
+                        </button>
+                      ) : atOutLimit ? (
+                        isInLine ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
+                            className="w-full min-h-[44px] px-4 bg-sky-950/70 hover:bg-rose-950/60 disabled:opacity-40 text-sky-200 hover:text-rose-300 border border-sky-500/50 font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                            title="Click to remove from restroom line"
+                          >
+                            <ListOrdered className="w-4 h-4 shrink-0" />
+                            <span>In Line (#{queueIndex! + 1})</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void runAction(() => onAddToQueue(st.id))}
+                            className="w-full min-h-[44px] px-4 bg-slate-800 hover:bg-amber-400 hover:text-black disabled:opacity-40 text-amber-300 font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                            title={`Max ${maxConcurrentPasses} out at a time — add to restroom line`}
+                          >
+                            <ListOrdered className="w-4 h-4 shrink-0" />
+                            <span>Add to Line</span>
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(() => onIssuePass(st, selectedDestination))
+                          }
+                          className="w-full min-h-[44px] px-4 bg-slate-800 hover:bg-amber-400 hover:text-black disabled:opacity-40 text-amber-300 font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Ticket className="w-4 h-4 shrink-0" />
+                          <span className="truncate">
+                            {isInLine
+                              ? `Go (#${queueIndex! + 1}) · ${selectedDestination}`
+                              : `Send · ${selectedDestination}`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Calm Recent Activity Log */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-bold text-base text-white flex items-center gap-2">
+                <History className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Recent Pass Activity</span>
+              </h3>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllLogs(false)}
+                    className={`min-h-[34px] px-3 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      !showAllLogs
+                        ? 'bg-amber-400 text-black font-bold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    This Period
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllLogs(true)}
+                    className={`min-h-[34px] px-3 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      showAllLogs
+                        ? 'bg-amber-400 text-black font-bold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    All Periods
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSubView('history')}
+                  className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm rounded-xl whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  View Full History
+                </button>
+              </div>
+            </div>
+
+            {visibleLogs.length === 0 ? (
+              <p className="text-sm text-slate-400 py-6 text-center">
+                No hall pass events recorded yet. Issued and returned passes appear here automatically.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-xs text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th className="py-3 pr-3 font-semibold">Student</th>
+                      <th className="py-3 px-3 font-semibold">Period</th>
+                      <th className="py-3 px-3 font-semibold">Destination</th>
+                      <th className="py-3 px-3 font-semibold">Action &amp; Duration</th>
+                      <th className="py-3 px-3 font-semibold text-right">Left</th>
+                      <th className="py-3 pl-3 font-semibold text-right">Date &amp; Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {visibleLogs.slice(0, 20).map((log) => {
+                      const secs =
+                        typeof log.durationSeconds === 'number'
+                          ? log.durationSeconds
+                          : log.durationMinutes * 60;
+                      const passesLeftAfter = Math.max(0, maxPasses - log.passesUsedAfter);
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-950/50">
+                          <td className="py-3 pr-3 font-semibold text-white whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const match = students.find((s) => s.id === log.studentId);
+                                if (match) {
+                                  onOpenStudentHistory(match);
+                                } else if (log.studentId && log.studentId !== 'ALL') {
+                                  onOpenStudentHistoryTarget({
+                                    id: log.studentId,
+                                    name: log.studentName,
+                                    sectionId: log.sectionId,
+                                    sectionName: log.sectionName,
+                                    passesUsed: log.passesUsedAfter,
+                                  });
+                                } else {
+                                  setSubView('history');
+                                }
+                              }}
+                              className="hover:text-amber-300 hover:underline cursor-pointer text-left"
+                              title={`View pass history for ${log.studentName}`}
+                            >
+                              {log.studentName}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3 text-slate-400 whitespace-nowrap">
+                            {log.sectionName}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap text-slate-200">
+                            {log.destination || 'Restroom'}
+                            {log.quotaExempt && (
+                              <span className="ml-1.5 text-xs text-emerald-400">
+                                (No ticket)
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`font-semibold ${
+                                log.action === 'issued'
+                                  ? 'text-amber-300'
+                                  : log.action === 'returned'
+                                  ? 'text-emerald-400'
+                                  : log.action === 'reset'
+                                  ? 'text-rose-400'
+                                  : 'text-slate-300'
+                              }`}
+                            >
+                              {log.action === 'issued' && 'Issued pass'}
+                              {log.action === 'returned' &&
+                                `Returned (${formatDurationExact(secs)})`}
+                              {log.action === 'adjusted' && 'Adjusted count'}
+                              {log.action === 'reset' && 'Quarter reset'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono-tabular text-slate-200 whitespace-nowrap">
+                            {passesLeftAfter}/{maxPasses}
+                          </td>
+                          <td className="py-3 pl-3 text-right font-mono-tabular text-slate-400 whitespace-nowrap">
+                            {formatLogDateTime(log)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 };

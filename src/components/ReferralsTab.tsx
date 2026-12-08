@@ -7,12 +7,11 @@ import {
   ChevronUp,
   ClipboardCopy,
   ExternalLink,
-  FileText,
   IdCard,
   Mail,
   RotateCcw,
   Search,
-  ShieldAlert,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { ClassSectionDoc, PassLogDoc, StudentDoc } from '../types/classroom';
 import {
@@ -150,7 +149,8 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
     }
   });
 
-  const [showGuidelines, setShowGuidelines] = useState(true);
+  const [showGuidelines, setShowGuidelines] = useState(false);
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
   const [outputView, setOutputView] = useState<'both' | 'referral' | 'email'>('both');
 
   // Editable draft overrides
@@ -297,8 +297,6 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   );
   const syncedGuardianEmailJoined = syncedGuardianEmails.join(', ');
 
-  // Whenever the active student's saved info email(s) load or update (e.g. PDF upload or Student Info modal save),
-  // automatically use the email listed in their info unless the user intentionally overrode it in this draft.
   useEffect(() => {
     if (!activeStudent || parentEmailDirty) return;
     if (syncedGuardianEmailJoined) {
@@ -476,7 +474,6 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   const hasSettingResponseDocumented =
     selectedResponseIds.length > 0 || customIntervention.trim().length > 0;
 
-  // Always prefer the explicit field if present, otherwise fall back directly to any saved student info email(s)
   const effectiveRecipientEmail =
     parentEmailTo.trim() || syncedGuardianEmailJoined;
 
@@ -501,99 +498,86 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   const gmailComposeHref = `https://mail.google.com/mail/?${gmailParams.toString()}`;
 
   return (
-    <section className="space-y-5">
-      {/* Page Header & Quick Roster Filter Strip */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-black text-lg sm:text-xl text-white truncate">
-                Referrals &amp; Parent/Guardian Emails
-              </h2>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400 mt-0.5">
-                <span className="truncate">{section?.name || 'Class Period'}</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-slate-200 font-semibold truncate">{resolvedStudentName}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-tabular">Cohort {cohort || '2030'}</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-amber-300 font-semibold font-mono-tabular">
-                  {formatOrdinal(occurrence)} Occurrence
-                </span>
-              </div>
-            </div>
+    <section className="space-y-6">
+      {/* Calm Header & Quick Filter Bar */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="font-bold text-xl text-white tracking-tight">
+              Referrals &amp; Parent Emails
+            </h2>
+            <p className="text-sm text-slate-400 mt-1 tabular-nums">
+              {section?.name || 'Class Period'} ·{' '}
+              <span className="text-slate-200 font-semibold">{resolvedStudentName}</span> · Cohort{' '}
+              {cohort || '2030'} · {formatOrdinal(occurrence)} occurrence
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {activeStudent && onOpenStudentInfo && (
               <button
                 type="button"
                 onClick={() => onOpenStudentInfo(activeStudent)}
-                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
               >
-                <IdCard className="w-3.5 h-3.5 text-amber-300" />
-                <span>View / Edit Student Info</span>
+                <IdCard className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Student Info</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowGuidelines((v) => !v)}
-              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              aria-expanded={showGuidelines}
+              className="min-h-[40px] px-3.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
             >
-              <BookOpen className="w-3.5 h-3.5" />
+              <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Discipline Reminders</span>
               {showGuidelines ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-4 h-4 text-slate-400" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-4 h-4 text-slate-400" />
               )}
             </button>
           </div>
         </div>
 
-        {/* Official Discipline & Referral Reminders */}
+        {/* Collapsible Discipline & Referral Reminders (closed by default) */}
         {showGuidelines && (
-          <div className="border border-amber-500/30 bg-slate-950/70 rounded-xl p-3.5 text-xs space-y-1.5">
-            <div className="font-extrabold text-amber-300 flex flex-wrap items-center gap-1.5">
-              <span>📝 Discipline &amp; Referral Reminders</span>
-              <span className="text-slate-400 font-medium">
-                · Strengthening consistency and accountability
-              </span>
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-sm space-y-2.5">
+            <div className="font-semibold text-amber-300">
+              Discipline &amp; Referral Reminders
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-slate-300 leading-relaxed">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-slate-300 leading-relaxed text-xs sm:text-sm">
               <div>
                 <span className="font-bold text-white">1. Referral Titles:</span> Include
-                student&apos;s name, cohort, and brief context for timely follow-up{' '}
+                student&apos;s name, cohort, and brief context (e.g.,{' '}
                 <span className="text-amber-300 font-mono-tabular">
-                  (Example - 2030 J.Doe Tardy to Class)
+                  2030 J.Doe Tardy to Class
                 </span>
-                .
+                ).
               </div>
               <div>
-                <span className="font-bold text-white">2. Setting-Level Responses:</span> Implement
-                and document classroom interventions before submitting. Class 1 referrals may be
-                returned if these steps are not documented.
+                <span className="font-bold text-white">2. Setting-Level Responses:</span> Document
+                classroom interventions before submitting. Class 1 referrals may be returned if
+                steps are missing.
               </div>
               <div>
                 <span className="font-bold text-white">3. SCOC Reference:</span> Updated SCOC Cheat
-                Sheet coming soon for staff reference when logging infractions!
+                Sheet coming soon for staff reference when logging infractions.
               </div>
             </div>
           </div>
         )}
 
-        {/* Quick Student Search & Filter Strip */}
-        <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-950 border border-slate-800 rounded-xl text-xs">
+        {/* Quick Filter & Search Strip */}
+        <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl">
             {(
               [
                 { id: 'all', label: `All (${filterCounts.all})` },
                 { id: 'tardy', label: `Tardy (${filterCounts.tardy})` },
                 { id: 'absent', label: `Absent (${filterCounts.absent})` },
-                { id: 'max_passes', label: `Maxed Passes (${filterCounts.max_passes})` },
+                { id: 'max_passes', label: `Max Passes (${filterCounts.max_passes})` },
                 { id: 'has_email', label: `Has Email (${filterCounts.has_email})` },
               ] as Array<{ id: RosterQuickFilter; label: string }>
             ).map((tab) => (
@@ -601,9 +585,9 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setQuickFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer font-mono-tabular ${
+                className={`min-h-[36px] px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer font-mono-tabular ${
                   quickFilter === tab.id
-                    ? 'bg-amber-400 text-black'
+                    ? 'bg-amber-400 text-black font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -612,14 +596,15 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
             ))}
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={studentSearch}
               onChange={(e) => setStudentSearch(e.target.value)}
               placeholder="Filter student list..."
-              className="bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 w-56"
+              aria-label="Filter student list"
+              className="w-full min-h-[40px] bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
             />
           </div>
         </div>
@@ -627,15 +612,15 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
 
       {/* Main Two-Column Generator & Live Editable Output */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Inputs & Setting-Level Responses */}
-        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
+        {/* Left Column: Core Controls + Collapsible Optional Details + Interventions */}
+        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-6">
           {/* Student & Cohort */}
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2 space-y-1">
+              <div className="sm:col-span-2 space-y-1.5">
                 <label
                   htmlFor="ref-student-select"
-                  className="text-xs font-bold text-slate-300 block"
+                  className="text-sm font-semibold text-slate-200 block"
                 >
                   Student
                 </label>
@@ -643,7 +628,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                   id="ref-student-select"
                   value={selectedStudentId}
                   onChange={(e) => handleStudentSelectChange(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
+                  className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
                 >
                   {filteredQuickStudents.map((st) => {
                     const emailCount = getUniqueGuardianEmails(st).length;
@@ -661,16 +646,16 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                     !filteredQuickStudents.some((st) => st.id === activeStudent.id) && (
                       <option value={activeStudent.id}>{activeStudent.name}</option>
                     )}
-                  <option value="__custom__">+ Enter Custom Student Name…</option>
+                  <option value="__custom__">+ Custom Student Name…</option>
                 </select>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="ref-cohort-input"
-                  className="text-xs font-bold text-slate-300 block"
+                  className="text-sm font-semibold text-slate-200 block"
                 >
-                  Cohort Year
+                  Cohort
                 </label>
                 <input
                   id="ref-cohort-input"
@@ -679,27 +664,25 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                   onChange={(e) => handleCohortChange(e.target.value)}
                   maxLength={12}
                   placeholder="2030"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono-tabular font-bold text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono-tabular font-bold text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
               </div>
             </div>
 
             {selectedStudentId === '__custom__' && (
-              <div>
-                <input
-                  type="text"
-                  value={manualStudentName}
-                  onChange={(e) => setManualStudentName(e.target.value)}
-                  placeholder="Enter student full name (e.g. Jordan Doe)..."
-                  className="w-full bg-slate-950 border border-amber-400/60 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-              </div>
+              <input
+                type="text"
+                value={manualStudentName}
+                onChange={(e) => setManualStudentName(e.target.value)}
+                placeholder="Enter student full name (e.g. Jordan Doe)..."
+                aria-label="Custom student name"
+                className="w-full min-h-[42px] bg-slate-950 border border-amber-400/70 rounded-xl px-3.5 py-2 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
             )}
 
-            {/* Quick Student Chips when filtered or searching */}
             {(quickFilter !== 'all' || studentSearch.trim().length > 0) &&
               filteredQuickStudents.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {filteredQuickStudents.slice(0, 10).map((st) => {
                     const isSelected = st.id === selectedStudentId;
                     return (
@@ -707,9 +690,9 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         key={st.id}
                         type="button"
                         onClick={() => handleStudentSelectChange(st.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
                           isSelected
-                            ? 'bg-amber-400 text-black border-amber-300'
+                            ? 'bg-amber-400 text-black border-amber-300 font-bold'
                             : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
                         }`}
                       >
@@ -721,15 +704,15 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
               )}
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-400 mr-1">Quick Cohort:</span>
+              <span className="text-xs text-slate-400 mr-1">Quick Cohort:</span>
               {COHORT_PRESETS.map((yr) => (
                 <button
                   key={yr}
                   type="button"
                   onClick={() => handleCohortChange(yr)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono-tabular font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-mono-tabular font-semibold border transition-colors cursor-pointer ${
                     cohort === yr
-                      ? 'bg-amber-400 text-black border-amber-300'
+                      ? 'bg-amber-400 text-black border-amber-300 font-bold'
                       : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
                   }`}
                 >
@@ -740,12 +723,12 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
           </div>
 
           {/* Infraction Selection */}
-          <div className="space-y-2 pt-4 border-t border-slate-800">
+          <div className="space-y-3 pt-5 border-t border-slate-800">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-300">Infraction Reason(s)</span>
-              <span className="text-[11px] text-slate-400">Select one or more</span>
+              <span className="text-sm font-semibold text-slate-200">Infraction Reason(s)</span>
+              <span className="text-xs text-slate-400">Select one or more</span>
             </div>
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-1 gap-2.5">
               {INFRACTION_OPTIONS.map((opt) => {
                 const active = infractions.includes(opt.id);
                 return (
@@ -753,19 +736,24 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => toggleInfraction(opt.id)}
-                    className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-2 ${
+                    aria-pressed={active}
+                    className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-3 ${
                       active
-                        ? 'bg-amber-400/15 border-amber-400 text-white'
+                        ? 'bg-amber-400/10 border-amber-400 text-white'
                         : 'bg-slate-950/70 hover:bg-slate-950 border-slate-800 text-slate-300'
                     }`}
                   >
                     <div>
-                      <div className="text-xs font-extrabold flex items-center gap-2">
-                        <span className={active ? 'text-amber-300' : 'text-slate-200'}>
-                          {opt.label}
-                        </span>
+                      <div
+                        className={`text-sm font-bold ${
+                          active ? 'text-amber-300' : 'text-slate-100'
+                        }`}
+                      >
+                        {opt.label}
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">{opt.description}</p>
+                      <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                        {opt.description}
+                      </p>
                     </div>
                     <span
                       className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
@@ -782,17 +770,17 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
             </div>
           </div>
 
-          {/* Occurrence Number & Metadata */}
-          <div className="space-y-3 pt-4 border-t border-slate-800">
+          {/* Occurrence & Referral Level */}
+          <div className="space-y-4 pt-5 border-t border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-300">Occurrence Number</span>
-              <div className="flex items-center gap-1">
+              <span className="text-sm font-semibold text-slate-200">Occurrence</span>
+              <div className="flex items-center gap-1.5">
                 {[1, 2, 3, 4, 5].map((num) => (
                   <button
                     key={num}
                     type="button"
                     onClick={() => setOccurrence(num)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-mono-tabular font-bold border transition-colors cursor-pointer ${
+                    className={`min-h-[38px] px-3 rounded-lg text-xs sm:text-sm font-mono-tabular font-bold border transition-colors cursor-pointer ${
                       occurrence === num
                         ? 'bg-amber-400 text-black border-amber-300'
                         : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
@@ -810,162 +798,203 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                   onChange={(e) =>
                     setOccurrence(Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)))
                   }
-                  className="w-14 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-center text-xs font-mono-tabular font-black text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  className="w-14 min-h-[38px] bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-center text-sm font-mono-tabular font-bold text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div className="space-y-1">
-                <label
-                  htmlFor="ref-class-level"
-                  className="text-[11px] font-semibold text-slate-400 block"
-                >
-                  Referral Level
-                </label>
-                <select
-                  id="ref-class-level"
-                  value={classLevel}
-                  onChange={(e) => setClassLevel(e.target.value as ReferralClassLevel)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
-                >
-                  <option value="Class 1">Class 1</option>
-                  <option value="Class 2">Class 2</option>
-                  <option value="Admin Follow-Up">Admin Follow-Up</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="ref-scoc-code"
-                  className="text-[11px] font-semibold text-slate-400 block"
-                >
-                  SCOC Ref (Optional)
-                </label>
-                <input
-                  id="ref-scoc-code"
-                  type="text"
-                  value={scocCode}
-                  onChange={(e) => setScocCode(e.target.value)}
-                  placeholder="e.g. 1A / Cheat Sheet"
-                  maxLength={40}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-              </div>
-
-              <div className="space-y-1 col-span-2 sm:col-span-1">
-                <label
-                  htmlFor="ref-date"
-                  className="text-[11px] font-semibold text-slate-400 block"
-                >
-                  Date
-                </label>
-                <input
-                  id="ref-date"
-                  type="date"
-                  value={incidentDate}
-                  onChange={(e) => setIncidentDate(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-mono-tabular text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="ref-class-level"
+                className="text-sm font-semibold text-slate-200 block"
+              >
+                Referral Level
+              </label>
+              <select
+                id="ref-class-level"
+                value={classLevel}
+                onChange={(e) => setClassLevel(e.target.value as ReferralClassLevel)}
+                className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
+              >
+                <option value="Class 1">Class 1</option>
+                <option value="Class 2">Class 2</option>
+                <option value="Admin Follow-Up">Admin Follow-Up</option>
+              </select>
             </div>
-
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeOccurrenceInTitle}
-                onChange={(e) => setIncludeOccurrenceInTitle(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-amber-400 cursor-pointer"
-              />
-              <span>Include occurrence # in referral title</span>
-            </label>
-
-            {infractions.includes('tardy') && (
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="ref-mins-late"
-                  className="text-xs font-semibold text-slate-300 whitespace-nowrap"
-                >
-                  Minutes Late (optional):
-                </label>
-                <input
-                  id="ref-mins-late"
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={minutesLate}
-                  onChange={(e) => setMinutesLate(e.target.value)}
-                  placeholder="e.g. 8"
-                  className="w-24 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-mono-tabular text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-              </div>
-            )}
 
             {infractions.includes('bathroom') && activeStudent && (
-              <label className="flex items-start gap-2.5 bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300 cursor-pointer">
+              <label className="flex items-start gap-3 bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs sm:text-sm text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includePassStats}
                   onChange={(e) => setIncludePassStats(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-amber-400 mt-0.5 cursor-pointer"
+                  className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-amber-400 mt-0.5 cursor-pointer shrink-0"
                 />
                 <span className="font-mono-tabular">
-                  Include live hall pass stats ({passStats.passesUsed}/{maxPasses} quarter passes used ·{' '}
+                  Include live pass stats ({passStats.passesUsed}/{maxPasses} used ·{' '}
                   {passStats.totalTrips} logged trips)
                 </span>
               </label>
             )}
 
-            <div className="space-y-1">
-              <label
-                htmlFor="ref-extra-context"
-                className="text-[11px] font-semibold text-slate-400 block"
+            {/* Collapsible Optional Details */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowOptionalDetails((v) => !v)}
+                aria-expanded={showOptionalDetails}
+                className="w-full min-h-[40px] px-3.5 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-sm font-semibold text-slate-200 flex items-center justify-between cursor-pointer transition-colors"
               >
-                Additional Context Note (optional — keep gender-neutral)
-              </label>
-              <textarea
-                id="ref-extra-context"
-                rows={2}
-                value={additionalContext}
-                onChange={(e) => setAdditionalContext(e.target.value)}
-                placeholder="Optional objective details (e.g. arrived at 9:04 AM during guided practice)..."
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
-              />
+                <span className="flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Optional Details (Date, SCOC, Notes, Signature)</span>
+                </span>
+                {showOptionalDetails ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </button>
+
+              {showOptionalDetails && (
+                <div className="mt-3 space-y-3.5 bg-slate-950 border border-slate-800 rounded-xl p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="ref-scoc-code"
+                        className="text-xs font-semibold text-slate-300 block"
+                      >
+                        SCOC Reference
+                      </label>
+                      <input
+                        id="ref-scoc-code"
+                        type="text"
+                        value={scocCode}
+                        onChange={(e) => setScocCode(e.target.value)}
+                        placeholder="e.g. 1A"
+                        maxLength={40}
+                        className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="ref-date"
+                        className="text-xs font-semibold text-slate-300 block"
+                      >
+                        Incident Date
+                      </label>
+                      <input
+                        id="ref-date"
+                        type="date"
+                        value={incidentDate}
+                        onChange={(e) => setIncidentDate(e.target.value)}
+                        className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono-tabular text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      />
+                    </div>
+                  </div>
+
+                  {infractions.includes('tardy') && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="ref-mins-late"
+                        className="text-xs font-semibold text-slate-300 block"
+                      >
+                        Minutes Late
+                      </label>
+                      <input
+                        id="ref-mins-late"
+                        type="number"
+                        min={1}
+                        max={90}
+                        value={minutesLate}
+                        onChange={(e) => setMinutesLate(e.target.value)}
+                        placeholder="e.g. 8"
+                        className="w-32 min-h-[40px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono-tabular text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      />
+                    </div>
+                  )}
+
+                  <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeOccurrenceInTitle}
+                      onChange={(e) => setIncludeOccurrenceInTitle(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-amber-400 cursor-pointer"
+                    />
+                    <span>Include occurrence # in referral title</span>
+                  </label>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="ref-extra-context"
+                      className="text-xs font-semibold text-slate-300 block"
+                    >
+                      Additional Context Note (keep gender-neutral)
+                    </label>
+                    <textarea
+                      id="ref-extra-context"
+                      rows={2}
+                      value={additionalContext}
+                      onChange={(e) => setAdditionalContext(e.target.value)}
+                      placeholder="Objective details (e.g. arrived at 9:04 AM during guided practice)..."
+                      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="ref-teacher-sign"
+                      className="text-xs font-semibold text-slate-300 block"
+                    >
+                      Teacher Email Signature
+                    </label>
+                    <input
+                      id="ref-teacher-sign"
+                      type="text"
+                      value={teacherSignature}
+                      onChange={(e) => handleTeacherSignChange(e.target.value)}
+                      maxLength={80}
+                      placeholder="C. Tokar"
+                      className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
           {/* Setting-Level Responses */}
-          <div className="space-y-2.5 pt-4 border-t border-slate-800">
+          <div className="space-y-3 pt-5 border-t border-slate-800">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-                Setting-Level Responses Implemented
+              <span className="text-sm font-semibold text-white">
+                Setting-Level Responses
               </span>
-              <span className="text-[11px] font-mono-tabular text-amber-300">
+              <span className="text-xs font-mono-tabular text-amber-300 font-semibold">
                 {selectedResponseIds.length + (customIntervention.trim() ? 1 : 0)} selected
               </span>
             </div>
 
             {!hasSettingResponseDocumented && (
-              <div className="bg-rose-950/40 border border-rose-500/50 rounded-xl p-2.5 text-[11px] text-rose-200 flex items-start gap-2">
+              <div className="bg-rose-950/35 border border-rose-500/60 rounded-xl p-3 text-xs sm:text-sm text-rose-200 flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                 <span>
-                  Document at least 1 setting-level response so this Class 1 referral is not returned
-                  by administration.
+                  Document at least 1 setting-level response so this Class 1 referral is not
+                  returned.
                 </span>
               </div>
             )}
 
-            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {relevantInterventions.map((opt) => {
                 const checked = selectedResponseIds.includes(opt.id);
                 return (
                   <label
                     key={opt.id}
-                    className={`flex items-start gap-2.5 p-2 rounded-xl border text-xs cursor-pointer transition-colors ${
+                    className={`flex items-start gap-3 p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-colors ${
                       checked
-                        ? 'bg-slate-950 border-amber-400/50 text-slate-100'
-                        : 'bg-slate-950/50 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                        ? 'bg-slate-950 border-amber-400/60 text-slate-100'
+                        : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     <input
@@ -985,78 +1014,71 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
               value={customIntervention}
               onChange={(e) => setCustomIntervention(e.target.value)}
               placeholder="Add custom classroom intervention..."
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
-            />
-          </div>
-
-          {/* Teacher Sign-Off */}
-          <div className="space-y-1 pt-4 border-t border-slate-800">
-            <label
-              htmlFor="ref-teacher-sign"
-              className="text-xs font-bold text-slate-300 block"
-            >
-              Teacher Email Signature
-            </label>
-            <input
-              id="ref-teacher-sign"
-              type="text"
-              value={teacherSignature}
-              onChange={(e) => handleTeacherSignChange(e.target.value)}
-              maxLength={80}
-              placeholder="C. Tokar"
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+              aria-label="Custom classroom intervention"
+              className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
             />
           </div>
         </div>
 
         {/* Right Column: Live Editable Referral & Parent Email */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl text-xs">
+        <div className="lg:col-span-7 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Output view"
+              className="inline-flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={outputView === 'both'}
                 onClick={() => setOutputView('both')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  outputView === 'both' ? 'bg-amber-400 text-black' : 'text-slate-400 hover:text-white'
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  outputView === 'both'
+                    ? 'bg-amber-400 text-black font-bold'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 All Outputs
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={outputView === 'referral'}
                 onClick={() => setOutputView('referral')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   outputView === 'referral'
-                    ? 'bg-amber-400 text-black'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-amber-400 text-black font-bold'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Admin Referral
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={outputView === 'email'}
                 onClick={() => setOutputView('email')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   outputView === 'email'
-                    ? 'bg-amber-400 text-black'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-amber-400 text-black font-bold'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Parent/Guardian Email
+                Parent Email
               </button>
             </div>
 
-            <span className="text-[11px] text-slate-400">
-              Gender-neutral (they/them/their) · Generic Parent/Guardian greeting
+            <span className="text-xs sm:text-sm text-slate-400">
+              Gender-neutral (they/them) · Generic Parent/Guardian greeting
             </span>
           </div>
 
           {/* 1. Admin Referral Output */}
           {(outputView === 'both' || outputView === 'referral') && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-amber-400" />
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-bold text-lg text-white">
                   Admin Discipline Referral
                 </h3>
                 <div className="flex items-center gap-2">
@@ -1069,10 +1091,10 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         setTitleDraft(generated.referralTitle);
                         setReferralDraft(generated.referralBody);
                       }}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
-                      <RotateCcw className="w-3 h-3" />
-                      Reset Draft
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset
                     </button>
                   )}
                   <button
@@ -1084,16 +1106,16 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         `Copied referral write-up for ${resolvedStudentName}`
                       )
                     }
-                    className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-black font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="min-h-[40px] px-4 bg-amber-400 hover:bg-amber-300 text-black font-bold text-sm rounded-xl flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     {copiedKey === 'referralBody' ? (
                       <>
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-4 h-4 shrink-0" />
                         Copied Referral
                       </>
                     ) : (
                       <>
-                        <ClipboardCopy className="w-3.5 h-3.5" />
+                        <ClipboardCopy className="w-4 h-4 shrink-0" />
                         Copy Full Referral
                       </>
                     )}
@@ -1101,11 +1123,10 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 </div>
               </div>
 
-              {/* Referral Title Row */}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="ref-output-title"
-                  className="text-[11px] font-semibold text-slate-400 block"
+                  className="text-xs font-semibold text-slate-300 block"
                 >
                   Referral Title (Cohort + Name + Context)
                 </label>
@@ -1118,23 +1139,23 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                       setTitleDirty(true);
                       setTitleDraft(e.target.value);
                     }}
-                    className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-extrabold text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    className="flex-1 min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm font-bold text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                   <button
                     type="button"
                     onClick={() =>
                       void handleCopy('referralTitle', titleDraft, 'Copied referral title!')
                     }
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedKey === 'referralTitle' ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <Check className="w-4 h-4 text-emerald-400" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <ClipboardCopy className="w-3.5 h-3.5" />
+                        <ClipboardCopy className="w-4 h-4" />
                         <span>Copy Title</span>
                       </>
                     )}
@@ -1142,13 +1163,12 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 </div>
               </div>
 
-              {/* Referral Narrative Textarea */}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="ref-output-body"
-                  className="text-[11px] font-semibold text-slate-400 block"
+                  className="text-xs font-semibold text-slate-300 block"
                 >
-                  Referral Narrative &amp; Setting-Level Responses (Editable)
+                  Referral Narrative &amp; Setting-Level Responses
                 </label>
                 <textarea
                   id="ref-output-body"
@@ -1158,7 +1178,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                     setReferralDirty(true);
                     setReferralDraft(e.target.value);
                   }}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400 font-sans"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400 font-sans"
                 />
               </div>
             </div>
@@ -1166,10 +1186,9 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
 
           {/* 2. Parent/Guardian Email Output */}
           {(outputView === 'both' || outputView === 'email') && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-emerald-400" />
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-bold text-lg text-white">
                   Parent/Guardian Email
                 </h3>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1182,28 +1201,28 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         setEmailSubjectDraft(generated.emailSubject);
                         setEmailBodyDraft(generated.emailBody);
                       }}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold rounded-lg border border-slate-700 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
-                      <RotateCcw className="w-3 h-3" />
-                      Reset Draft
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset
                     </button>
                   )}
                   <a
                     href={gmailComposeHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[40px] px-4 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm rounded-xl flex items-center gap-2 whitespace-nowrap transition-colors"
                     title="Open pre-filled email compose window in Gmail"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-4 h-4 shrink-0" />
                     Open in Gmail
                   </a>
                   <a
                     href={mailtoHref}
-                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-colors"
                     title="Open in your device's default mail app"
                   >
-                    <Mail className="w-3.5 h-3.5" />
+                    <Mail className="w-4 h-4 shrink-0" />
                     Mail App
                   </a>
                   <button
@@ -1215,16 +1234,16 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         `Copied Parent/Guardian email for ${resolvedStudentName}`
                       )
                     }
-                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     {copiedKey === 'emailBody' ? (
                       <>
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-4 h-4 shrink-0" />
                         Copied Email
                       </>
                     ) : (
                       <>
-                        <ClipboardCopy className="w-3.5 h-3.5" />
+                        <ClipboardCopy className="w-4 h-4 shrink-0" />
                         Copy Email
                       </>
                     )}
@@ -1232,26 +1251,25 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 </div>
               </div>
 
-              {/* Parent/Guardian Email Address (Auto-filled from Student Info when available) */}
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="ref-email-to"
-                    className="text-[11px] font-semibold text-slate-400"
+                    className="text-xs font-semibold text-slate-300"
                   >
-                    Parent/Guardian Email Address
+                    Recipient Email
                   </label>
-                  <div className="flex items-center gap-2 text-[11px]">
+                  <div className="flex items-center gap-2 text-xs">
                     {syncedGuardianEmails.length > 0 ? (
                       <>
-                        <span className="text-emerald-400 font-semibold">
-                          Auto-filled from Student Info
+                        <span className="text-emerald-400 font-medium">
+                          Synced from Student Info
                         </span>
                         {parentEmailTo.trim() !== syncedGuardianEmailJoined && (
                           <button
                             type="button"
                             onClick={() => handleParentEmailToChange(syncedGuardianEmailJoined, false)}
-                            className="text-amber-300 hover:text-amber-200 font-bold underline cursor-pointer"
+                            className="text-amber-300 hover:text-amber-200 font-semibold underline cursor-pointer"
                           >
                             Use Saved Email
                           </button>
@@ -1263,7 +1281,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         onClick={() => onOpenStudentInfo(activeStudent)}
                         className="text-amber-300 hover:text-amber-200 font-semibold underline cursor-pointer"
                       >
-                        No email saved in Student Info · Add one
+                        Add guardian email in Student Info
                       </button>
                     ) : null}
                   </div>
@@ -1274,19 +1292,19 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                   value={parentEmailTo}
                   onChange={(e) => handleParentEmailToChange(e.target.value, true)}
                   placeholder="guardian@example.com"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
                 {activeStudent?.guardians && activeStudent.guardians.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                    <span className="text-slate-400 font-semibold">Student Info contacts:</span>
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                    <span className="text-slate-400">Saved contacts:</span>
                     {syncedGuardianEmails.length > 1 && (
                       <button
                         type="button"
                         onClick={() => handleParentEmailToChange(syncedGuardianEmailJoined, false)}
-                        className={`px-2 py-0.5 rounded-lg border transition-colors cursor-pointer font-mono-tabular ${
+                        className={`min-h-[32px] px-2.5 rounded-lg border transition-colors cursor-pointer font-mono-tabular ${
                           parentEmailTo.trim() === syncedGuardianEmailJoined
                             ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
-                            : 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-300'
+                            : 'bg-slate-950 hover:bg-slate-800 border-slate-800 text-slate-300'
                         }`}
                       >
                         All ({syncedGuardianEmails.length})
@@ -1306,11 +1324,11 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                         }}
                         disabled={!g.email}
                         title={g.phone ? `${g.name} · ${g.phone}` : g.name}
-                        className={`px-2 py-0.5 rounded-lg border text-left transition-colors ${
+                        className={`min-h-[32px] px-2.5 rounded-lg border text-left transition-colors ${
                           g.email
                             ? parentEmailTo.trim().toLowerCase() === g.email.trim().toLowerCase()
                               ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold cursor-pointer'
-                              : 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-300 cursor-pointer'
+                              : 'bg-slate-950 hover:bg-slate-800 border-slate-800 text-slate-300 cursor-pointer'
                             : 'bg-slate-950/40 border-slate-800 text-slate-500 cursor-default'
                         }`}
                       >
@@ -1323,11 +1341,10 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 )}
               </div>
 
-              {/* Email Subject Row */}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="ref-email-subject"
-                  className="text-[11px] font-semibold text-slate-400 block"
+                  className="text-xs font-semibold text-slate-300 block"
                 >
                   Email Subject
                 </label>
@@ -1340,23 +1357,23 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                       setEmailSubjectDirty(true);
                       setEmailSubjectDraft(e.target.value);
                     }}
-                    className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    className="flex-1 min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                   <button
                     type="button"
                     onClick={() =>
                       void handleCopy('emailSubject', emailSubjectDraft, 'Copied email subject!')
                     }
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedKey === 'emailSubject' ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <Check className="w-4 h-4 text-emerald-400" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <ClipboardCopy className="w-3.5 h-3.5" />
+                        <ClipboardCopy className="w-4 h-4" />
                         <span>Copy Subject</span>
                       </>
                     )}
@@ -1364,13 +1381,12 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 </div>
               </div>
 
-              {/* Email Body Textarea */}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="ref-email-body"
-                  className="text-[11px] font-semibold text-slate-400 block"
+                  className="text-xs font-semibold text-slate-300 block"
                 >
-                  Email Body (Editable)
+                  Email Body
                 </label>
                 <textarea
                   id="ref-email-body"
@@ -1380,7 +1396,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                     setEmailBodyDirty(true);
                     setEmailBodyDraft(e.target.value);
                   }}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400 font-sans"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400 font-sans"
                 />
               </div>
             </div>

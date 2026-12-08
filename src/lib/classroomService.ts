@@ -160,7 +160,7 @@ function clampPassCount(count: number, maxLimit: number = LIMITS.MAX_PASSES): nu
 }
 
 const VALID_THEMES: ThemeId[] = ['gold', 'sapphire', 'emerald', 'violet', 'crimson', 'tangerine'];
-const VALID_TABS: ActiveTab[] = ['groups', 'roster', 'settings', 'passes', 'history', 'referrals'];
+const VALID_TABS: ActiveTab[] = ['groups', 'roster', 'passes', 'referrals'];
 const VALID_DESTINATIONS: PassDestination[] = [
   'Restroom',
   'Water',
@@ -241,8 +241,15 @@ export function sanitizeWorkspaceSettings(raw?: Partial<AppSettings> | null): Ap
   const theme = VALID_THEMES.includes(s.theme as ThemeId)
     ? (s.theme as ThemeId)
     : DEFAULT_APP_SETTINGS.theme;
-  const defaultTab = VALID_TABS.includes(s.defaultTab as ActiveTab)
-    ? (s.defaultTab as ActiveTab)
+  const legacyTab = s.defaultTab as string | undefined;
+  const rawDefaultTab =
+    legacyTab === 'settings'
+      ? 'groups'
+      : legacyTab === 'history'
+      ? 'passes'
+      : legacyTab;
+  const defaultTab = VALID_TABS.includes(rawDefaultTab as ActiveTab)
+    ? (rawDefaultTab as ActiveTab)
     : DEFAULT_APP_SETTINGS.defaultTab;
   const quickSizeNum = Math.round(Number(s.defaultQuickSize ?? DEFAULT_APP_SETTINGS.defaultQuickSize));
   const quickCountNum = Math.round(Number(s.defaultQuickCount ?? DEFAULT_APP_SETTINGS.defaultQuickCount));
@@ -1190,13 +1197,30 @@ export function subscribePassLogs(
 
 export async function setActiveSection(sectionId: string, teacherEmail: string): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const cleanSectionId = sanitizeId(sectionId, 'sec');
+  const workspaceRef = doc(db, 'workspaces', WORKSPACE_ID);
   try {
-    await updateDoc(doc(db, 'workspaces', WORKSPACE_ID), {
-      activeSectionId: sanitizeId(sectionId, 'sec'),
+    await updateDoc(workspaceRef, {
+      activeSectionId: cleanSectionId,
       updatedBy: email,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    try {
+      const snap = await getDoc(workspaceRef);
+      if (snap.exists()) {
+        const ws = snap.data() as WorkspaceDoc;
+        await updateDoc(workspaceRef, {
+          activeSectionId: cleanSectionId,
+          settings: sanitizeWorkspaceSettings(ws.settings),
+          updatedBy: email,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+    } catch {
+      // fall through to standard error reporting
+    }
     handleFirestoreError(error, OperationType.UPDATE, WORKSPACE_PATH);
   }
 }
