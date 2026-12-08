@@ -43,10 +43,49 @@ const DATE_RE = /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const STATE_ID_RE = /#([A-Za-z0-9-]{4,32})\b/;
 const PHONE_LINE_RE =
-  /^(?:(C|Cell|H|Home|Wk|Work|Oth|Other|M|Mobile|P|Phone|F|Fax)\s*:\s*)?(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?$/i;
+  /^(?:(C|Cell|H|Home|Wk|Work|Oth|Other|M|Mobile|P|Phone|F|Fax)\s*:\s*)?(?:\+?1[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{3}\)|\d{3})[\s.\-\u2010-\u2015\u2212]?\d{3}[\s.\-\u2010-\u2015\u2212]?\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?$/i;
+const LABELED_PHONE_TEST_RE =
+  /(?:C|Cell|H|Home|Wk|Work|Oth|Other|M|Mobile|P|Phone)\s*:\s*(?:\+?1[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{3}\)|\d{3})[\s.\-\u2010-\u2015\u2212]?\d{3}[\s.\-\u2010-\u2015\u2212]?\d{4}/i;
+const LABELED_PHONE_ONLY_RE =
+  /(?:C|Cell|H|Home|Wk|Work|Oth|Other|M|Mobile|P|Phone)\s*:\s*(?:\+?1[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{3}\)|\d{3})[\s.\-\u2010-\u2015\u2212]?\d{3}[\s.\-\u2010-\u2015\u2212]?\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?/gi;
 const LABELED_PHONE_TOKEN_RE =
-  /(?:(C|Cell|H|Home|Wk|Work|Oth|Other|M|Mobile|P|Phone)\s*:\s*)?(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}/gi;
+  /(?:(?:C|Cell|H|Home|Wk|Work|Oth|Other|M|Mobile|P|Phone)\s*:\s*)?(?:\+?1[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{3}\)|\d{3})[\s.\-\u2010-\u2015\u2212]?\d{3}[\s.\-\u2010-\u2015\u2212]?\d{4}/gi;
+const BARE_LEADING_PHONE_RE =
+  /^((?:\+?1[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{3}\)|\d{3})[\s.\-\u2010-\u2015\u2212]?\d{3}[\s.\-\u2010-\u2015\u2212]?\d{4})(?:\s+(.*))?$/;
 const SUFFIX_RE = /\b(jr|sr|ii|iii|iv|v)\.?$/i;
+
+function isAddressOrNoiseLine(raw: string): boolean {
+  const s = raw.replace(/\s+/g, ' ').trim();
+  if (!s) return true;
+  if (/^[,;|.\-–—/\\]+$/.test(s)) return true;
+  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(s)) return true;
+  if (/^#[A-Za-z0-9-]+$/.test(s)) return true;
+  // Pure 5- or 9-digit ZIP code
+  if (/^\d{5}(?:-\d{4})?$/.test(s)) return true;
+  // Street address starting with house/building number (e.g. "4003 Rosemond Rd")
+  if (/^\d{1,6}\s+[A-Za-z0-9]/.test(s)) return true;
+  // P.O. Box
+  if (/^p\.?\s*o\.?\s*box\b/i.test(s)) return true;
+  // Unit / Apt lines
+  if (/^(?:apt|apartment|unit|ste|suite|lot|bldg)\s*[#:]?\s*[A-Za-z0-9-]+$/i.test(s)) return true;
+  // City with trailing comma (e.g. "Cleveland Heights,")
+  if (/^[A-Za-z][A-Za-z\s.'-]{1,45},\s*$/.test(s)) return true;
+  // State + ZIP (e.g. "OH 44121", "Oh 44121", "Ohio 44118-1234")
+  if (/^[A-Za-z]{2,15}\s+\d{5}(?:-\d{4})?$/.test(s)) return true;
+  // City, State ZIP (e.g. "Cleveland Heights, OH 44121")
+  if (/^[A-Za-z\s.'-]+,?\s+[A-Za-z]{2}\s+\d{5}(?:-\d{4})?$/.test(s)) return true;
+  // Explicit street address suffix with no @
+  if (
+    !EMAIL_RE.test(s) &&
+    /\d/.test(s) &&
+    /\b(?:rd|road|st|street|ave|avenue|blvd|boulevard|dr|drive|ln|lane|ct|court|cir|circle|way|pl|place|pkwy|parkway|ter|terrace|trl|trail|hwy|highway)\b\.?/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 function titleCaseWord(word: string): string {
   if (!word) return '';
@@ -177,12 +216,17 @@ function parseGuardianLines(lines: string[]): GuardianContact[] {
   let current: { name: string; email: string; phones: string[] } | null = null;
 
   const flushCurrent = () => {
-    if (!current || !current.name) return;
+    if (!current) return;
+    const cleanedName = current.name.trim();
+    if (!cleanedName && !current.email && current.phones.length === 0) {
+      current = null;
+      return;
+    }
     const phoneStr = Array.from(new Set(current.phones))
       .join(' · ')
       .slice(0, LIMITS.GUARDIAN_PHONE_MAX);
     const contact: GuardianContact = {
-      name: smartTitleCaseName(current.name).slice(0, LIMITS.GUARDIAN_NAME_MAX),
+      name: smartTitleCaseName(cleanedName || 'Parent/Guardian').slice(0, LIMITS.GUARDIAN_NAME_MAX),
     };
     if (current.email) {
       contact.email = current.email.slice(0, LIMITS.EMAIL_MAX);
@@ -194,60 +238,118 @@ function parseGuardianLines(lines: string[]): GuardianContact[] {
     current = null;
   };
 
+  const ensureCurrent = () => {
+    if (!current) {
+      current = { name: '', email: '', phones: [] };
+    }
+    return current;
+  };
+
   for (const rawLine of lines) {
-    const line = rawLine.replace(/\s+/g, ' ').trim();
+    let line = rawLine.replace(/\s+/g, ' ').trim();
     if (!line) continue;
     // Skip boilerplate headers if any leaked into block
-    if (/^(guardian\(s\)|student|gender|start date|end date|grade levels:|active students:)/i.test(line)) {
+    if (
+      /^(guardian(?:\(s\)|s)?|student|gender|start date|end date|grade levels:|active students:|address|home phone|phone|contact)$/i.test(
+        line
+      )
+    ) {
       continue;
     }
 
-    // Check if line contains an email
+    // 1. Extract any email anywhere on the line (even if preceded by street address from adjacent column)
     const emailMatch = EMAIL_RE.exec(line);
-    if (emailMatch && line.replace(emailMatch[0], '').trim().length < 4) {
-      if (!current) {
-        current = { name: 'Parent/Guardian', email: '', phones: [] };
+    if (emailMatch) {
+      const foundEmail = emailMatch[0].trim();
+      const target = ensureCurrent();
+      if (target.email && target.email.toLowerCase() !== foundEmail.toLowerCase() && target.name) {
+        flushCurrent();
+        current = { name: '', email: foundEmail, phones: [] };
+      } else if (!target.email) {
+        target.email = foundEmail;
       }
-      if (!current.email) {
-        current.email = emailMatch[0].trim();
+
+      const remainder = (
+        line.slice(0, emailMatch.index) +
+        ' ' +
+        line.slice(emailMatch.index + emailMatch[0].length)
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (!remainder || remainder.length < 3 || isAddressOrNoiseLine(remainder)) {
+        continue;
       }
-      continue;
+      line = remainder;
     }
 
-    // Check if line is phone(s)
+    // 2. Extract any labeled phone(s) (e.g. "C:(216)319-7631", even if city like "Cleveland Heights," sits to its left)
+    const labeledPhones = line.match(LABELED_PHONE_ONLY_RE);
+    if (labeledPhones && labeledPhones.length > 0) {
+      const target = ensureCurrent();
+      labeledPhones.forEach((pt) => target.phones.push(formatPhoneToken(pt)));
+
+      const remainder = line
+        .replace(LABELED_PHONE_ONLY_RE, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (!remainder || isAddressOrNoiseLine(remainder)) {
+        continue;
+      }
+      line = remainder;
+    }
+
+    // 3. Pure phone line (with or without labels)
     const cleanPhoneTest = line.replace(/\s*·\s*/g, ' ').trim();
     if (PHONE_LINE_RE.test(cleanPhoneTest)) {
-      if (!current) {
-        current = { name: 'Parent/Guardian', email: '', phones: [] };
+      // Only attach an unlabeled standalone phone if we already have an active guardian name;
+      // otherwise it may be a household phone line above the first guardian block — wait, attach if current exists
+      if (current) {
+        current.phones.push(formatPhoneToken(cleanPhoneTest));
       }
-      current.phones.push(formatPhoneToken(cleanPhoneTest));
       continue;
     }
 
     const phoneTokens = line.match(LABELED_PHONE_TOKEN_RE);
-    if (phoneTokens && line.replace(LABELED_PHONE_TOKEN_RE, '').replace(/[,;|\s]/g, '').length === 0) {
-      if (!current) {
-        current = { name: 'Parent/Guardian', email: '', phones: [] };
+    if (
+      phoneTokens &&
+      line.replace(LABELED_PHONE_TOKEN_RE, '').replace(/[,;|\s]/g, '').length === 0
+    ) {
+      const target = ensureCurrent();
+      phoneTokens.forEach((pt) => target.phones.push(formatPhoneToken(pt)));
+      continue;
+    }
+
+    // 4. Strip a leading unlabeled phone if an adjacent Home Phone column leaked in front of a guardian name
+    // (e.g. "(216)394-7120 Shaki Johnson" -> "Shaki Johnson")
+    const leadingPhoneMatch = BARE_LEADING_PHONE_RE.exec(line);
+    if (leadingPhoneMatch) {
+      const afterPhone = (leadingPhoneMatch[2] || '').trim();
+      if (!afterPhone || isAddressOrNoiseLine(afterPhone)) {
+        continue;
       }
-      phoneTokens.forEach((pt) => current!.phones.push(formatPhoneToken(pt)));
+      line = afterPhone;
+    }
+
+    // 5. Ignore street addresses, cities, state+ZIP, pure dates, or #StateIds
+    if (isAddressOrNoiseLine(line)) {
       continue;
     }
 
-    // Otherwise, treat as a Guardian Name line
-    // Ignore pure dates or #StateIds
-    if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(line) || /^#[A-Za-z0-9-]+$/.test(line)) {
-      continue;
-    }
-
-    // If current already exists, start a new guardian block
-    if (current) {
+    // 6. Valid Guardian Name line
+    if (current && current.name) {
       flushCurrent();
     }
-    current = {
-      name: line,
-      email: '',
-      phones: [],
-    };
+    if (current && !current.name) {
+      current.name = line;
+    } else {
+      current = {
+        name: line,
+        email: '',
+        phones: [],
+      };
+    }
   }
 
   flushCurrent();
@@ -276,6 +378,39 @@ function groupItemsByY(items: TextItemPos[], tolerance: number = 3.0): YBandLine
     band.text = band.items.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
     return band;
   });
+}
+
+interface HorizontalCell {
+  x: number;
+  text: string;
+}
+
+/**
+ * Splits a Y-band line into separate column cells wherever there is a wide horizontal gap (> 12pt)
+ * so adjacent columns (like Home Phone / Address on the left and Guardian(s) on the right)
+ * never get concatenated into a single string.
+ */
+function splitLineIntoHorizontalCells(items: TextItemPos[], gapThreshold: number = 12): HorizontalCell[] {
+  if (items.length === 0) return [];
+  const sorted = [...items].sort((a, b) => a.x - b.x);
+  const groups: TextItemPos[][] = [[sorted[0]]];
+
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const prevRight = prev.x + Math.max(0, prev.width);
+    const gap = curr.x - prevRight;
+    if (gap > gapThreshold) {
+      groups.push([curr]);
+    } else {
+      groups[groups.length - 1].push(curr);
+    }
+  }
+
+  return groups.map((grp) => ({
+    x: grp[0].x,
+    text: grp.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim(),
+  }));
 }
 
 function isStudentHeaderCandidate(text: string): boolean {
@@ -343,26 +478,54 @@ export async function parseRosterReportPdf(file: File): Promise<ParsedReportStud
     let genderColMinX = 185;
     let genderColMaxX = 240;
     let guardianColMinX = 300;
+    let detectedGuardianHeader = false;
 
     for (const line of allLines) {
-      const hasStudentHdr = line.items.some((it) => /^student$/i.test(it.str.trim()));
+      const hasStudentHdr = line.items.some((it) => /^student(?:\s+name)?$/i.test(it.str.trim()));
       const genderItem = line.items.find((it) => /^gender$/i.test(it.str.trim()));
-      const guardianItem = line.items.find((it) => /^guardian(\(s\))?$/i.test(it.str.trim()));
-      const startDateItem = line.items.find((it) => /^start date$/i.test(it.str.trim()));
+      const guardianItem = line.items.find((it) =>
+        /^guardian(?:\(s\)|s)?$/i.test(it.str.trim())
+      );
+      const guardianWordItem =
+        guardianItem ||
+        line.items.find((it) => /\bguardian(?:\(s\)|s)?\b/i.test(it.str.trim()));
+      const startDateItem = line.items.find((it) => /^start\s*date$/i.test(it.str.trim()));
+      const addressOrPhoneItem = line.items.find((it) =>
+        /^(?:home\s+)?(?:address|phone)/i.test(it.str.trim())
+      );
 
-      if ((hasStudentHdr && genderItem) || (genderItem && guardianItem)) {
+      if ((hasStudentHdr && genderItem) || (genderItem && guardianWordItem) || (hasStudentHdr && guardianWordItem)) {
         headerY = line.y;
-        genderColMinX = genderItem.x - 20;
-        studentColMaxX = genderColMinX;
-        if (guardianItem) {
-          guardianColMinX = guardianItem.x - 18;
+        if (genderItem) {
+          genderColMinX = genderItem.x - 20;
+          studentColMaxX = genderColMinX;
+        } else if (guardianWordItem) {
+          studentColMaxX = guardianWordItem.x - 20;
         }
+
+        if (guardianItem) {
+          guardianColMinX = guardianItem.x - 16;
+          detectedGuardianHeader = true;
+        } else if (guardianWordItem) {
+          // If combined inside a single text item like "Address   Guardian(s)", estimate start of "Guardian"
+          const match = /\bguardian/i.exec(guardianWordItem.str);
+          const ratio =
+            match && guardianWordItem.str.length > 0
+              ? match.index / guardianWordItem.str.length
+              : 0;
+          guardianColMinX =
+            guardianWordItem.x + ratio * Math.max(0, guardianWordItem.width) - 12;
+          detectedGuardianHeader = true;
+        }
+
         if (startDateItem) {
           genderColMaxX = startDateItem.x - 10;
-        } else if (guardianItem) {
-          genderColMaxX = Math.min(guardianColMinX, genderItem.x + 55);
+        } else if (addressOrPhoneItem) {
+          genderColMaxX = Math.min(guardianColMinX, addressOrPhoneItem.x - 10);
+        } else if (guardianWordItem) {
+          genderColMaxX = Math.min(guardianColMinX, (genderItem?.x ?? 185) + 55);
         } else {
-          genderColMaxX = genderItem.x + 55;
+          genderColMaxX = (genderItem?.x ?? 185) + 55;
         }
         break;
       }
@@ -371,6 +534,26 @@ export async function parseRosterReportPdf(file: File): Promise<ParsedReportStud
     // Filter items strictly below the table header
     const bodyItems = rawItems.filter((it) => it.y < headerY - 3);
     if (bodyItems.length === 0) continue;
+
+    // Infer the X-start of the Guardian(s) sub-column from all right-side cells across this page,
+    // so if an adjacent Home Phone / Address column fell inside rightItems, we isolate ONLY the Guardian column.
+    const candidateRightItems = bodyItems.filter((it) => it.x >= guardianColMinX);
+    const rightYBands = groupItemsByY(candidateRightItems, 3.0);
+    const guardianEvidenceXs: number[] = [];
+    for (const band of rightYBands) {
+      const cells = splitLineIntoHorizontalCells(band.items, 12);
+      for (const cell of cells) {
+        if (EMAIL_RE.test(cell.text) || LABELED_PHONE_TEST_RE.test(cell.text)) {
+          guardianEvidenceXs.push(cell.x);
+        }
+      }
+    }
+    if (guardianEvidenceXs.length > 0) {
+      const minEvidenceX = Math.min(...guardianEvidenceXs);
+      if (!detectedGuardianHeader || minEvidenceX - guardianColMinX > 25) {
+        guardianColMinX = minEvidenceX - 16;
+      }
+    }
 
     const studentColItems = bodyItems.filter((it) => it.x < studentColMaxX);
     const studentColLines = groupItemsByY(studentColItems, 3.0);
@@ -439,8 +622,31 @@ export async function parseRosterReportPdf(file: File): Promise<ParsedReportStud
         .join(' ');
       const gender = cleanGenderCode(genderText || current.parsedHeader.trailingGender);
 
-      // Extract Guardians from right column
-      const rightLines = groupItemsByY(rightItems, 3.0).map((l) => l.text);
+      // Split each Y-line in the right column by horizontal gaps (>12pt) so adjacent columns never merge
+      const rightBands = groupItemsByY(rightItems, 3.0);
+      const rightLines: string[] = [];
+      for (const band of rightBands) {
+        const cells = splitLineIntoHorizontalCells(band.items, 12);
+        if (cells.length <= 1) {
+          if (cells[0]?.text) rightLines.push(cells[0].text);
+        } else {
+          // If multiple cells share a Y line, keep only the cell(s) belonging to the Guardian column
+          // (skipping any Address/Home Phone cell on the left).
+          const nonAddressCells = cells.filter(
+            (c, idx) =>
+              !isAddressOrNoiseLine(c.text) &&
+              !(
+                idx === 0 &&
+                PHONE_LINE_RE.test(c.text) &&
+                !LABELED_PHONE_TEST_RE.test(c.text)
+              )
+          );
+          const chosen = nonAddressCells.length > 0 ? nonAddressCells : cells.slice(-1);
+          chosen.forEach((c) => {
+            if (c.text) rightLines.push(c.text);
+          });
+        }
+      }
       const guardians = parseGuardianLines(rightLines);
 
       parsedStudents.push({
