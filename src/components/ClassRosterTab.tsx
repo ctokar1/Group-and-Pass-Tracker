@@ -4,6 +4,8 @@ import {
   FileText,
   History,
   IdCard,
+  Mail,
+  Pencil,
   Sparkles,
   Trash2,
   UserCheck,
@@ -27,10 +29,12 @@ interface ClassRosterTabProps {
   onBulkImport: (entries: Array<{ name: string; badgeCode?: string }>) => Promise<void>;
   onSetAttendanceStatus: (studentId: string, status: AttendanceStatus) => Promise<void>;
   onDropTardyIntoSeat: (studentId: string) => Promise<void>;
+  onRenameStudent: (studentId: string, newName: string) => Promise<void>;
   onUpdateBadgeCode: (studentId: string, badgeCode: string) => Promise<void>;
   onMarkAllAttendance: (present: boolean) => Promise<void>;
   onDeleteStudent: (studentId: string) => Promise<void>;
   onOpenStudentHistory: (student: StudentDoc) => void;
+  onOpenReferralEmail?: (student?: StudentDoc) => void;
 }
 
 export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
@@ -41,17 +45,23 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
   onBulkImport,
   onSetAttendanceStatus,
   onDropTardyIntoSeat,
+  onRenameStudent,
   onUpdateBadgeCode,
   onMarkAllAttendance,
   onDeleteStudent,
   onOpenStudentHistory,
+  onOpenReferralEmail,
 }) => {
   const [newStudentName, setNewStudentName] = useState('');
   const [newBadgeCode, setNewBadgeCode] = useState('');
   const [bulkText, setBulkText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [editingNameId, setEditingNameId] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
   const [editingBadgeId, setEditingBadgeId] = useState<string | null>(null);
   const [badgeDraft, setBadgeDraft] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const parsedCandidates = useMemo(
     () => (bulkText.trim() ? parseSmartRosterInput(bulkText, students) : []),
@@ -220,7 +230,18 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
               Set Present, Tardy, or Absent. Tardy students can drop right into an open seat without reshuffling.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenReferralEmail && (
+              <button
+                type="button"
+                onClick={() => onOpenReferralEmail()}
+                className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-black text-xs font-black rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                title="Generate discipline referral & Parent/Guardian email"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Referrals &amp; Emails
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onMarkAllAttendance(true)}
@@ -249,7 +270,9 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
             sortedStudents.map((st) => {
               const status = getStatus(st);
               const needsSeat = groups.length > 0 && st.present && !seatedIds.has(st.id);
+              const isEditingName = editingNameId === st.id;
               const isEditingBadge = editingBadgeId === st.id;
+              const isDeleting = deletingId === st.id;
 
               return (
                 <div
@@ -295,17 +318,78 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <span
-                        className={`font-bold text-sm truncate block ${
-                          status === 'absent'
-                            ? 'text-slate-500 line-through'
-                            : status === 'tardy'
-                            ? 'text-amber-300'
-                            : 'text-white'
-                        }`}
-                      >
-                        {st.name}
-                      </span>
+                      {isEditingName ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const trimmed = nameDraft.trim();
+                            if (!trimmed || savingName) return;
+                            setSavingName(true);
+                            try {
+                              await onRenameStudent(st.id, trimmed);
+                              setEditingNameId(null);
+                            } finally {
+                              setSavingName(false);
+                            }
+                          }}
+                          className="flex flex-wrap items-center gap-1.5 mb-1"
+                        >
+                          <input
+                            type="text"
+                            value={nameDraft}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') setEditingNameId(null);
+                            }}
+                            maxLength={LIMITS.STUDENT_NAME_MAX}
+                            placeholder="Student name..."
+                            aria-label={`Edit name for ${st.name}`}
+                            autoFocus
+                            className="flex-1 min-w-[140px] max-w-[230px] bg-slate-950 border border-amber-400/70 rounded-lg px-2.5 py-1 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingName || !nameDraft.trim()}
+                            className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-[11px] rounded-lg cursor-pointer"
+                          >
+                            {savingName ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingNameId(null)}
+                            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold rounded-lg cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5 min-w-0 group">
+                          <span
+                            className={`font-bold text-sm truncate ${
+                              status === 'absent'
+                                ? 'text-slate-500 line-through'
+                                : status === 'tardy'
+                                ? 'text-amber-300'
+                                : 'text-white'
+                            }`}
+                          >
+                            {st.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNameId(st.id);
+                              setNameDraft(st.name);
+                              setEditingBadgeId(null);
+                            }}
+                            className="p-1 text-slate-500 hover:text-amber-300 rounded cursor-pointer transition-colors shrink-0"
+                            title={`Edit ${st.name}'s name`}
+                            aria-label={`Edit ${st.name}'s name`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
 
                       {isEditingBadge ? (
                         <form
@@ -382,10 +466,31 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                       <History className="w-3.5 h-3.5" />
                       History
                     </button>
+                    {onOpenReferralEmail && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReferralEmail(st)}
+                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs rounded-lg border border-slate-700 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                        title={`Generate referral or Parent/Guardian email for ${st.name}`}
+                        aria-label={`Generate referral or email for ${st.name}`}
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        Referral
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onDeleteStudent(st.id)}
-                      className="p-1.5 text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                      disabled={isDeleting}
+                      onClick={async () => {
+                        if (isDeleting) return;
+                        setDeletingId(st.id);
+                        try {
+                          await onDeleteStudent(st.id);
+                        } finally {
+                          setDeletingId((prev) => (prev === st.id ? null : prev));
+                        }
+                      }}
+                      className="p-1.5 text-slate-500 hover:text-rose-400 disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
                       title={`Delete ${st.name}`}
                       aria-label={`Delete ${st.name}`}
                     >

@@ -165,17 +165,24 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
     }, 3500);
   };
 
+  const runBusy = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetId = selectedStudentId || eligibleToQueue[0]?.id;
     if (!targetId || busy) return;
-    setBusy(true);
-    try {
+    await runBusy(async () => {
       await onAddToQueue(targetId);
       setSelectedStudentId('');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleKioskStudentAction = async (st: StudentDoc) => {
@@ -499,8 +506,9 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                   </div>
 
                   <button
-                    onClick={() => void onReturnStudent(st)}
-                    className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer shrink-0 shadow-lg"
+                    disabled={busy}
+                    onClick={() => void runBusy(() => onReturnStudent(st))}
+                    className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shrink-0 shadow-lg"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     I&apos;m Back
@@ -539,15 +547,20 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
             </p>
           </div>
 
-          {queuedStudents[0] && !isDeadZoneLocked && (
-            <button
-              onClick={() => void onIssuePass(queuedStudents[0], kioskDestination)}
-              className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-black font-black text-sm rounded-xl flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              Send Next ({queuedStudents[0].name.split(' ')[0]})
-            </button>
-          )}
+          {queuedStudents[0] &&
+            !isDeadZoneLocked &&
+            (queuedStudents[0].passesUsed < maxPasses || isSelectedExempt) && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void runBusy(() => onIssuePass(queuedStudents[0], kioskDestination))
+                }
+                className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-black text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shrink-0"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Send Next ({queuedStudents[0].name.split(' ')[0]})
+              </button>
+            )}
         </div>
       )}
 
@@ -617,7 +630,10 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                 const isOut = st.outTimestamp > 0;
                 const inQueue = queuedIdSet.has(st.id);
                 const isMax = left <= 0 && !isSelectedExempt;
-                const disabled = !isOut && (isDeadZoneLocked || (isMax && !atOutLimit));
+                const disabled =
+                  !isOut &&
+                  !inQueue &&
+                  (isDeadZoneLocked || isMax || (atOutLimit && left <= 0));
 
                 return (
                   <button
@@ -713,8 +729,9 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
               </h3>
               {queuedStudents.length > 0 && (
                 <button
-                  onClick={() => void onClearQueue()}
-                  className="text-xs font-bold text-slate-400 hover:text-rose-400 cursor-pointer"
+                  disabled={busy}
+                  onClick={() => void runBusy(() => onClearQueue())}
+                  className="text-xs font-bold text-slate-400 hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                 >
                   Clear Line
                 </button>
@@ -730,6 +747,7 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                 queuedStudents.map((st, idx) => {
                   const isNext = idx === 0;
                   const isMax = st.passesUsed >= maxPasses;
+                  const canGoExempt = isSelectedExempt;
                   return (
                     <div
                       key={st.id}
@@ -761,10 +779,11 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {!atOutLimit && isNext && !isMax && !isDeadZoneLocked && (
+                        {!atOutLimit && isNext && (!isMax || canGoExempt) && !isDeadZoneLocked && (
                           <button
-                            onClick={() => void onIssuePass(st, kioskDestination)}
-                            className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs rounded-lg cursor-pointer"
+                            disabled={busy}
+                            onClick={() => void runBusy(() => onIssuePass(st, kioskDestination))}
+                            className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs rounded-lg cursor-pointer disabled:cursor-not-allowed"
                           >
                             Go Now
                           </button>
@@ -777,8 +796,9 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                         )}
                         {idx > 0 && (
                           <button
-                            onClick={() => void onMoveQueueUp(st.id)}
-                            className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 rounded-lg cursor-pointer"
+                            disabled={busy}
+                            onClick={() => void runBusy(() => onMoveQueueUp(st.id))}
+                            className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-amber-300 rounded-lg cursor-pointer disabled:cursor-not-allowed"
                             title={`Move ${st.name} up in line`}
                             aria-label={`Move ${st.name} up in line`}
                           >
@@ -786,8 +806,9 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                           </button>
                         )}
                         <button
-                          onClick={() => void onRemoveFromQueue(st.id)}
-                          className="p-1.5 bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-400 rounded-lg cursor-pointer"
+                          disabled={busy}
+                          onClick={() => void runBusy(() => onRemoveFromQueue(st.id))}
+                          className="p-1.5 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-400 hover:text-rose-400 rounded-lg cursor-pointer disabled:cursor-not-allowed"
                           title={`Remove ${st.name} from line`}
                           aria-label={`Remove ${st.name} from line`}
                         >

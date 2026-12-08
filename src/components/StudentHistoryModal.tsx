@@ -6,6 +6,7 @@ import {
   Clock,
   Download,
   History,
+  Mail,
   Pencil,
   User,
   X,
@@ -109,6 +110,7 @@ interface StudentHistoryModalProps {
   onReturnStudent?: (student: StudentDoc) => Promise<void>;
   onEditLog?: (log: PassLogDoc) => void;
   onCopiedReport?: (msg: string) => void;
+  onOpenReferralEmail?: (target: StudentHistoryTarget) => void;
   onClose: () => void;
 }
 
@@ -134,6 +136,7 @@ export const StudentHistoryModal: React.FC<StudentHistoryModalProps> = ({
   onReturnStudent,
   onEditLog,
   onCopiedReport,
+  onOpenReferralEmail,
   onClose,
 }) => {
   const [viewMode, setViewMode] = useState<'trips' | 'events'>('trips');
@@ -365,6 +368,16 @@ export const StudentHistoryModal: React.FC<StudentHistoryModalProps> = ({
                 </>
               )}
             </button>
+            {onOpenReferralEmail && (
+              <button
+                onClick={() => onOpenReferralEmail(target)}
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer"
+                title={`Generate referral or Parent/Guardian email for ${target.name}`}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Referral / Email
+              </button>
+            )}
             <button
               onClick={handleExportStudentCSV}
               disabled={trips.length === 0}

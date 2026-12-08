@@ -8,6 +8,7 @@ import {
   History,
   ListOrdered,
   Lock,
+  Mail,
   MapPin,
   Maximize2,
   Minus,
@@ -56,6 +57,7 @@ interface HallPassesTabProps {
   onOpenResetModal: () => void;
   onViewFullHistory: () => void;
   onOpenStudentHistory: (student: StudentDoc) => void;
+  onOpenReferralEmail?: () => void;
 }
 
 function formatLogDateTime(log: PassLogDoc): string {
@@ -99,6 +101,7 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
   onOpenResetModal,
   onViewFullHistory,
   onOpenStudentHistory,
+  onOpenReferralEmail,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDestination, setSelectedDestination] = useState<PassDestination>('Restroom');
@@ -106,6 +109,17 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [queuePickerId, setQueuePickerId] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const runAction = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -219,6 +233,16 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
               <PictureInPicture2 className="w-3.5 h-3.5" />
               Pop Out / Kiosk Window
             </button>
+            {onOpenReferralEmail && (
+              <button
+                onClick={onOpenReferralEmail}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
+                title="Generate discipline referral & Parent/Guardian email"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Referrals &amp; Emails
+              </button>
+            )}
             <button
               onClick={onOpenResetModal}
               className="px-3.5 py-2 bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
@@ -447,8 +471,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                       <History className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={() => onReturnStudent(st)}
-                      className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      disabled={busy}
+                      onClick={() => void runAction(() => onReturnStudent(st))}
+                      className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Return
@@ -501,20 +526,20 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
               onClick={() => {
                 const targetId = queuePickerId || eligibleToQueue[0]?.id;
                 if (targetId) {
-                  void onAddToQueue(targetId);
-                  setQueuePickerId('');
+                  void runAction(() => onAddToQueue(targetId)).then(() => setQueuePickerId(''));
                 }
               }}
-              disabled={eligibleToQueue.length === 0}
-              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs rounded-xl flex items-center gap-1 cursor-pointer"
+              disabled={busy || eligibleToQueue.length === 0}
+              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-black text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
             >
               <Plus className="w-3.5 h-3.5" />
               Add to Line
             </button>
             {queuedStudents.length > 0 && (
               <button
-                onClick={() => void onClearQueue()}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 text-xs font-bold rounded-xl border border-slate-700 cursor-pointer"
+                disabled={busy}
+                onClick={() => void runAction(() => onClearQueue())}
+                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-rose-300 text-xs font-bold rounded-xl border border-slate-700 cursor-pointer disabled:cursor-not-allowed"
               >
                 Clear Line
               </button>
@@ -545,16 +570,18 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                 <span className="font-bold text-white">{st.name}</span>
                 {!atOutLimit && idx === 0 && !isDeadZoneLocked && (st.passesUsed < maxPasses || isSelectedExempt) && (
                   <button
-                    onClick={() => void onIssuePass(st, selectedDestination)}
-                    className="px-2 py-0.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] rounded-md cursor-pointer"
+                    disabled={busy}
+                    onClick={() => void runAction(() => onIssuePass(st, selectedDestination))}
+                    className="px-2 py-0.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-[11px] rounded-md cursor-pointer disabled:cursor-not-allowed"
                   >
                     Send Next
                   </button>
                 )}
                 {idx > 0 && (
                   <button
-                    onClick={() => void onMoveQueueUp(st.id)}
-                    className="text-slate-400 hover:text-amber-300 cursor-pointer"
+                    disabled={busy}
+                    onClick={() => void runAction(() => onMoveQueueUp(st.id))}
+                    className="text-slate-400 hover:text-amber-300 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                     title={`Move ${st.name} up`}
                     aria-label={`Move ${st.name} up`}
                   >
@@ -562,8 +589,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                   </button>
                 )}
                 <button
-                  onClick={() => void onRemoveFromQueue(st.id)}
-                  className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                  disabled={busy}
+                  onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
+                  className="text-slate-500 hover:text-rose-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                   title={`Remove ${st.name} from line`}
                   aria-label={`Remove ${st.name} from line`}
                 >
@@ -669,8 +697,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                 <div className="flex items-center gap-1.5">
                   {isOut ? (
                     <button
-                      onClick={() => onReturnStudent(st)}
-                      className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 font-mono-tabular cursor-pointer min-w-0"
+                      disabled={busy}
+                      onClick={() => void runAction(() => onReturnStudent(st))}
+                      className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 font-mono-tabular cursor-pointer disabled:cursor-not-allowed min-w-0"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">Return ({formatDurationExact(elapsedSeconds)})</span>
@@ -697,8 +726,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                   ) : atOutLimit ? (
                     isInLine ? (
                       <button
-                        onClick={() => void onRemoveFromQueue(st.id)}
-                        className="flex-1 py-1.5 bg-sky-950/70 hover:bg-rose-950/60 text-sky-300 hover:text-rose-300 border border-sky-500/50 font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0"
+                        disabled={busy}
+                        onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
+                        className="flex-1 py-1.5 bg-sky-950/70 hover:bg-rose-950/60 disabled:opacity-40 text-sky-300 hover:text-rose-300 border border-sky-500/50 font-extrabold text-[11px] rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed min-w-0"
                         title="Click to remove from restroom line"
                       >
                         <ListOrdered className="w-3.5 h-3.5 shrink-0" />
@@ -706,8 +736,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                       </button>
                     ) : (
                       <button
-                        onClick={() => void onAddToQueue(st.id)}
-                        className="flex-1 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0"
+                        disabled={busy}
+                        onClick={() => void runAction(() => onAddToQueue(st.id))}
+                        className="flex-1 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black disabled:opacity-40 text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed min-w-0"
                         title={`Max ${maxConcurrentPasses} out at a time — add to restroom line`}
                       >
                         <ListOrdered className="w-3.5 h-3.5 shrink-0" />
@@ -716,8 +747,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                     )
                   ) : (
                     <button
-                      onClick={() => onIssuePass(st, selectedDestination)}
-                      className="flex-1 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0"
+                      disabled={busy}
+                      onClick={() => void runAction(() => onIssuePass(st, selectedDestination))}
+                      className="flex-1 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black disabled:opacity-40 text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed min-w-0"
                     >
                       <Ticket className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">

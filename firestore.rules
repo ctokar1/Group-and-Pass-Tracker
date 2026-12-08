@@ -394,11 +394,11 @@ service cloud.firestore {
             && isValidId(sectionId)
             && isValidId(studentId)
             && isValidStudent(incoming(), workspaceId, sectionId, studentId)
-            && incoming().id == existing().id
-            && incoming().workspaceId == existing().workspaceId
-            && incoming().sectionId == existing().sectionId
-            && incoming().createdBy == existing().createdBy
-            && incoming().createdAt == existing().createdAt
+            && (!('id' in existing()) ? incoming().id == studentId : incoming().id == existing().id)
+            && (!('workspaceId' in existing()) ? incoming().workspaceId == workspaceId : incoming().workspaceId == existing().workspaceId)
+            && (!('sectionId' in existing()) ? incoming().sectionId == sectionId : incoming().sectionId == existing().sectionId)
+            && (!('createdBy' in existing()) || !(existing().createdBy is string) || existing().createdBy.size() < 3 || existing().createdBy.size() > 256 ? incoming().createdBy == request.auth.token.email.lower() : incoming().createdBy == existing().createdBy)
+            && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
             && incoming().updatedAt == request.time
             && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/sections/$(sectionId))
             && (
@@ -411,7 +411,29 @@ service cloud.firestore {
               // Action: Rename student or update badge ID
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedBy', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['badgeCode', 'updatedBy', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'badgeCode', 'updatedBy', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'badgeCode', 'updatedBy', 'updatedAt']) ||
+              // Self-heal legacy/malformed student docs only when missing required fields or malformed types
+              (
+                (
+                  !('id' in existing()) ||
+                  !('workspaceId' in existing()) ||
+                  !('sectionId' in existing()) ||
+                  !('createdBy' in existing()) ||
+                  !(existing().createdBy is string) ||
+                  existing().createdBy.size() < 3 ||
+                  existing().createdBy.size() > 256 ||
+                  !('createdAt' in existing()) ||
+                  !(existing().createdAt is timestamp) ||
+                  !(existing().passesUsed is int) ||
+                  !('outTimestamp' in existing()) ||
+                  !(existing().outTimestamp is int || existing().outTimestamp is float)
+                )
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'id', 'workspaceId', 'sectionId', 'name', 'present',
+                  'attendanceStatus', 'badgeCode', 'activeDestination',
+                  'passesUsed', 'outTimestamp', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+                ])
+              )
             );
 
           allow delete: if isAuthorizedTeacher()

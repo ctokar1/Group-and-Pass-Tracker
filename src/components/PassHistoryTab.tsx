@@ -4,6 +4,7 @@ import {
   Clock,
   Download,
   History,
+  Mail,
   Pencil,
   Search,
   Trash2,
@@ -39,6 +40,11 @@ interface PassHistoryTabProps {
   onEditLog: (log: PassLogDoc) => void;
   onDeleteLog: (log: PassLogDoc) => void;
   onOpenClearHistory: () => void;
+  onOpenReferralEmail?: (ctx?: {
+    studentId?: string;
+    studentName?: string;
+    defaultOccurrence?: number;
+  }) => void;
 }
 
 function toLocalDateKey(ms: number): string {
@@ -94,6 +100,7 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
   onEditLog,
   onDeleteLog,
   onOpenClearHistory,
+  onOpenReferralEmail,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [periodFilter, setPeriodFilter] = useState<'current' | 'all'>('all');
@@ -394,6 +401,16 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenReferralEmail && (
+              <button
+                onClick={() => onOpenReferralEmail()}
+                className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-black font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                title="Generate discipline referral & Parent/Guardian email"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Referrals &amp; Emails
+              </button>
+            )}
             <button
               onClick={handleExportHistoryCSV}
               disabled={
@@ -762,22 +779,40 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
                           : 'No passes yet'}
                       </td>
                       <td className="py-3 pl-3 text-right whitespace-nowrap">
-                        <button
-                          onClick={() =>
-                            openStudentById(
-                              row.studentId,
-                              row.studentName,
-                              row.sectionId,
-                              row.sectionName,
-                              row.passesUsed,
-                              row.activeStudent
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 transition-colors cursor-pointer"
-                        >
-                          <History className="w-3.5 h-3.5" />
-                          View Digest
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() =>
+                              openStudentById(
+                                row.studentId,
+                                row.studentName,
+                                row.sectionId,
+                                row.sectionName,
+                                row.passesUsed,
+                                row.activeStudent
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-amber-400 hover:text-black text-amber-300 font-extrabold text-[11px] rounded-lg border border-amber-500/30 transition-colors cursor-pointer"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            View Digest
+                          </button>
+                          {onOpenReferralEmail && (
+                            <button
+                              onClick={() =>
+                                onOpenReferralEmail({
+                                  studentId: row.studentId,
+                                  studentName: row.studentName,
+                                  defaultOccurrence: Math.max(1, row.passesUsed || row.tripsCount || 1),
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-[11px] rounded-lg border border-slate-700 transition-colors cursor-pointer"
+                              title={`Generate referral or Parent/Guardian email for ${row.studentName}`}
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                              Referral
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -25,6 +25,7 @@ import {
   markAllAttendance,
   markStudentAbsentAndRemoveFromGroups,
   renameSection,
+  renameStudent,
   resetQuarterPasses,
   returnStudentPass,
   sanitizeWorkspaceSettings,
@@ -96,6 +97,10 @@ import {
   StudentHistoryModal,
   type StudentHistoryTarget,
 } from './components/StudentHistoryModal';
+import {
+  ReferralEmailModal,
+  type ReferralModalInitialContext,
+} from './components/ReferralEmailModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
   ClearHistoryModal,
@@ -166,10 +171,13 @@ export default function App() {
   } | null>(null);
   const [spotlightWinner, setSpotlightWinner] = useState<SpotlightWinnerInfo | null>(null);
   const [historyTarget, setHistoryTarget] = useState<StudentHistoryTarget | null>(null);
+  const [referralModalOpen, setReferralModalOpen] = useState(false);
+  const [referralModalContext, setReferralModalContext] = useState<ReferralModalInitialContext | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const alertedOverdueKeysRef = useRef<Set<string>>(new Set());
   const lastAutoSwitchedTargetRef = useRef<string | null>(null);
+  const pendingPassStudentIdsRef = useRef<Set<string>>(new Set());
 
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
   const [cachedTheme] = useState<ThemeId>(() => {
@@ -544,7 +552,8 @@ export default function App() {
       Boolean(quickMoveTarget) ||
       projectorRulesOpen ||
       passBoardModalOpen ||
-      fullScreenPassOpen;
+      fullScreenPassOpen ||
+      referralModalOpen;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -638,6 +647,7 @@ export default function App() {
     projectorRulesOpen,
     passBoardModalOpen,
     fullScreenPassOpen,
+    referralModalOpen,
     timerPopoutOpen,
   ]);
 
@@ -744,6 +754,11 @@ export default function App() {
       outTimestamp: st.outTimestamp,
       liveStudent: st,
     });
+  };
+
+  const openReferralModal = (ctx?: ReferralModalInitialContext) => {
+    setReferralModalContext(ctx || null);
+    setReferralModalOpen(true);
   };
 
   // Handlers
@@ -1129,6 +1144,30 @@ export default function App() {
     });
   };
 
+  const handleRenameStudent = async (studentId: string, newName: string) => {
+    if (!activeSection) return;
+    const cleanName = newName.trim().slice(0, LIMITS.STUDENT_NAME_MAX);
+    if (!cleanName) return;
+    await withSync(async () => {
+      await renameStudent(activeSection.id, studentId, cleanName, teacherEmail);
+      setSpotlightWinner((prev) =>
+        prev?.studentId === studentId ? { ...prev, studentName: cleanName } : prev
+      );
+      setHistoryTarget((prev) =>
+        prev?.id === studentId
+          ? {
+              ...prev,
+              name: cleanName,
+              liveStudent: prev.liveStudent
+                ? { ...prev.liveStudent, name: cleanName }
+                : prev.liveStudent,
+            }
+          : prev
+      );
+      showToast(`Renamed student to ${cleanName}`);
+    });
+  };
+
   const handleDeleteStudent = async (studentId: string) => {
     if (!activeSection) return;
     const target = students.find((s) => s.id === studentId);
@@ -1138,8 +1177,20 @@ export default function App() {
         studentId,
         activeSection.groups,
         teacherEmail,
-        activeSection.passQueue || []
+        activeSection.passQueue || [],
+        {
+          keepApartPairs: activeSection.keepApartPairs,
+          pairTogetherPairs: activeSection.pairTogetherPairs,
+          recentPairKeys: activeSection.recentPairKeys,
+          spotlightCalledIds: activeSection.spotlightCalledIds,
+        }
       );
+      if (spotlightWinner?.studentId === studentId) {
+        setSpotlightWinner(null);
+      }
+      if (historyTarget?.id === studentId) {
+        setHistoryTarget(null);
+      }
       showToast(`Removed ${target?.name || 'Student'}`);
     });
   };
@@ -1149,6 +1200,9 @@ export default function App() {
     destination: PassDestination = 'Restroom'
   ) => {
     if (!activeSection) return;
+    if (student.outTimestamp > 0 || pendingPassStudentIdsRef.current.has(student.id)) {
+      return;
+    }
     const maxPasses = appSettings.maxQuarterPasses;
     const maxConcurrent = appSettings.maxConcurrentPasses ?? 1;
     const activeOutList = students.filter((s) => s.outTimestamp > 0);
@@ -1166,40 +1220,53 @@ export default function App() {
       showToast(`${student.name} has 0/${maxPasses} passes remaining!`, 'error');
       return;
     }
-    await withSync(async () => {
-      await issueStudentPass(
-        activeSection.id,
-        activeSection.name,
-        student,
-        teacherEmail,
-        activeSection.passQueue || [],
-        maxPasses,
-        destination,
-        quotaExempt
-      );
-      const remainingAfter = Math.max(0, maxPasses - (student.passesUsed + 1));
-      showToast(
-        quotaExempt
-          ? `Issued ${destination} pass to ${student.name} (Quota-Exempt)`
-          : `Issued ${destination} pass to ${student.name} (${remainingAfter}/${maxPasses} left)`
-      );
-    });
+    pendingPassStudentIdsRef.current.add(student.id);
+    try {
+      await withSync(async () => {
+        await issueStudentPass(
+          activeSection.id,
+          activeSection.name,
+          student,
+          teacherEmail,
+          activeSection.passQueue || [],
+          maxPasses,
+          destination,
+          quotaExempt
+        );
+        const remainingAfter = Math.max(0, maxPasses - (student.passesUsed + 1));
+        showToast(
+          quotaExempt
+            ? `Issued ${destination} pass to ${student.name} (Quota-Exempt)`
+            : `Issued ${destination} pass to ${student.name} (${remainingAfter}/${maxPasses} left)`
+        );
+      });
+    } finally {
+      pendingPassStudentIdsRef.current.delete(student.id);
+    }
   };
 
   const handleReturnStudent = async (student: StudentDoc) => {
     if (!activeSection) return;
+    if (student.outTimestamp <= 0 || pendingPassStudentIdsRef.current.has(student.id)) {
+      return;
+    }
     const activeDest = (student.activeDestination as PassDestination) || 'Restroom';
     const quotaExempt = appSettings.exemptDestinations.includes(activeDest);
-    await withSync(async () => {
-      await returnStudentPass(
-        activeSection.id,
-        activeSection.name,
-        student,
-        teacherEmail,
-        quotaExempt
-      );
-      showToast(`${student.name} returned to class`);
-    });
+    pendingPassStudentIdsRef.current.add(student.id);
+    try {
+      await withSync(async () => {
+        await returnStudentPass(
+          activeSection.id,
+          activeSection.name,
+          student,
+          teacherEmail,
+          quotaExempt
+        );
+        showToast(`${student.name} returned to class`);
+      });
+    } finally {
+      pendingPassStudentIdsRef.current.delete(student.id);
+    }
   };
 
   const handleAddToQueue = async (studentId: string) => {
@@ -1697,6 +1764,7 @@ export default function App() {
           maxConcurrentPasses={appSettings.maxConcurrentPasses}
           warnPassAlertMinutes={appSettings.warnPassAlertMinutes}
           longPassAlertMinutes={appSettings.longPassAlertMinutes}
+          exemptDestinations={appSettings.exemptDestinations}
           deadZone={bellEvaluation.deadZone}
           onUpdatePassStoplight={handleUpdatePassStoplight}
           onUpdateMaxConcurrentPasses={handleUpdateMaxConcurrentPasses}
@@ -1783,10 +1851,33 @@ export default function App() {
             onBulkImport={handleBulkImport}
             onSetAttendanceStatus={handleSetAttendanceStatus}
             onDropTardyIntoSeat={handleDropTardyIntoSeat}
+            onRenameStudent={handleRenameStudent}
             onUpdateBadgeCode={handleUpdateBadgeCode}
             onMarkAllAttendance={handleMarkAllAttendance}
             onDeleteStudent={handleDeleteStudent}
             onOpenStudentHistory={openStudentDocHistory}
+            onOpenReferralEmail={(st) =>
+              openReferralModal(
+                st
+                  ? {
+                      studentId: st.id,
+                      studentName: st.name,
+                      defaultInfractions:
+                        st.attendanceStatus === 'tardy'
+                          ? ['tardy']
+                          : st.attendanceStatus === 'absent' || !st.present
+                          ? ['cutting']
+                          : st.passesUsed >= appSettings.maxQuarterPasses
+                          ? ['bathroom']
+                          : ['tardy'],
+                      defaultOccurrence:
+                        st.passesUsed >= appSettings.maxQuarterPasses
+                          ? Math.max(1, st.passesUsed)
+                          : 1,
+                    }
+                  : undefined
+              )
+            }
           />
         )}
 
@@ -1836,6 +1927,9 @@ export default function App() {
             onOpenResetModal={() => setResetModalOpen(true)}
             onViewFullHistory={() => handleTabChange('history')}
             onOpenStudentHistory={openStudentDocHistory}
+            onOpenReferralEmail={() =>
+              openReferralModal({ defaultInfractions: ['bathroom'] })
+            }
           />
         )}
 
@@ -1851,6 +1945,16 @@ export default function App() {
             onEditLog={setEditingLog}
             onDeleteLog={(log) => void handleDeleteLog(log)}
             onOpenClearHistory={() => setClearHistoryOpen(true)}
+            onOpenReferralEmail={(ctx) =>
+              openReferralModal(
+                ctx
+                  ? {
+                      ...ctx,
+                      defaultInfractions: ['bathroom'],
+                    }
+                  : { defaultInfractions: ['bathroom'] }
+              )
+            }
           />
         )}
       </main>
@@ -2097,7 +2201,31 @@ export default function App() {
         onReturnStudent={handleReturnStudent}
         onEditLog={setEditingLog}
         onCopiedReport={(msg) => showToast(msg)}
+        onOpenReferralEmail={(target) => {
+          setHistoryTarget(null);
+          openReferralModal({
+            studentId: target.id,
+            studentName: target.name,
+            defaultInfractions: ['bathroom'],
+            defaultOccurrence: Math.max(
+              1,
+              target.liveStudent?.passesUsed ?? target.passesUsed ?? 1
+            ),
+          });
+        }}
         onClose={() => setHistoryTarget(null)}
+      />
+
+      <ReferralEmailModal
+        open={referralModalOpen}
+        initialContext={referralModalContext}
+        section={activeSection}
+        students={students}
+        passLogs={passLogs}
+        maxPasses={appSettings.maxQuarterPasses}
+        teacherEmail={teacherEmail}
+        onCopied={(msg) => showToast(msg)}
+        onClose={() => setReferralModalOpen(false)}
       />
 
       <SettingsModal

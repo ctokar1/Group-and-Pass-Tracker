@@ -125,6 +125,17 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
   const [queueSearch, setQueueSearch] = useState('');
   const [queuePickerId, setQueuePickerId] = useState('');
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const runAction = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) {
@@ -562,8 +573,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 {canSendNext && queuedStudents[0] && (
                   <button
                     type="button"
-                    onClick={() => void onIssuePass(queuedStudents[0], selectedDestination)}
-                    className="px-5 py-3.5 bg-amber-400 hover:bg-amber-300 text-black font-black text-base sm:text-lg rounded-2xl flex items-center gap-2 shadow-xl cursor-pointer shrink-0 transition-transform active:scale-95"
+                    disabled={busy}
+                    onClick={() => void runAction(() => onIssuePass(queuedStudents[0], selectedDestination))}
+                    className="px-5 py-3.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-black text-base sm:text-lg rounded-2xl flex items-center gap-2 shadow-xl cursor-pointer disabled:cursor-not-allowed shrink-0 transition-transform active:scale-95"
                   >
                     <CheckCircle2 className="w-5 h-5" />
                     Send Next: {queuedStudents[0].name} · {selectedDestMeta.shortLabel}
@@ -648,8 +660,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => void onReturnStudent(st)}
-                          className="px-4 sm:px-5 py-3 sm:py-3.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm sm:text-base rounded-2xl flex items-center gap-2 shadow-lg cursor-pointer transition-transform active:scale-95"
+                          disabled={busy}
+                          onClick={() => void runAction(() => onReturnStudent(st))}
+                          className="px-4 sm:px-5 py-3 sm:py-3.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-sm sm:text-base rounded-2xl flex items-center gap-2 shadow-lg cursor-pointer disabled:cursor-not-allowed transition-transform active:scale-95"
                         >
                           <CheckCircle2 className="w-5 h-5" />
                           I&apos;m Back
@@ -675,14 +688,19 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (busy) return;
                   if (activePickerStudent && canJoinLineSelected) {
-                    void onAddToQueue(activePickerStudent.id);
-                    setQueuePickerId('');
-                    setQueueSearch('');
+                    void runAction(() => onAddToQueue(activePickerStudent.id)).then(() => {
+                      setQueuePickerId('');
+                      setQueueSearch('');
+                    });
                   } else if (activePickerStudent && canDirectIssueSelected) {
-                    void onIssuePass(activePickerStudent, selectedDestination);
-                    setQueuePickerId('');
-                    setQueueSearch('');
+                    void runAction(() => onIssuePass(activePickerStudent, selectedDestination)).then(
+                      () => {
+                        setQueuePickerId('');
+                        setQueueSearch('');
+                      }
+                    );
                   }
                 }}
                 className="flex flex-wrap items-center gap-2"
@@ -741,12 +759,15 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   type="button"
                   onClick={() => {
                     if (activePickerStudent && canDirectIssueSelected) {
-                      void onIssuePass(activePickerStudent, selectedDestination);
-                      setQueuePickerId('');
-                      setQueueSearch('');
+                      void runAction(() => onIssuePass(activePickerStudent, selectedDestination)).then(
+                        () => {
+                          setQueuePickerId('');
+                          setQueueSearch('');
+                        }
+                      );
                     }
                   }}
-                  disabled={!canDirectIssueSelected}
+                  disabled={busy || !canDirectIssueSelected}
                   title={
                     atOutLimit
                       ? 'Pass limit reached — add student to line instead'
@@ -762,7 +783,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
 
                 <button
                   type="submit"
-                  disabled={!canJoinLineSelected}
+                  disabled={busy || !canJoinLineSelected}
                   title={
                     activePickerStudent && queuedIdSet.has(activePickerStudent.id)
                       ? 'Student is already in line'
@@ -810,8 +831,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                       {canSendNext && (
                         <button
                           type="button"
-                          onClick={() => void onIssuePass(queuedStudents[0], selectedDestination)}
-                          className="px-4 sm:px-5 py-2.5 sm:py-3 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm sm:text-base rounded-xl flex items-center gap-1.5 cursor-pointer"
+                          disabled={busy}
+                          onClick={() => void runAction(() => onIssuePass(queuedStudents[0], selectedDestination))}
+                          className="px-4 sm:px-5 py-2.5 sm:py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-sm sm:text-base rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                         >
                           <CheckCircle2 className="w-4 h-4" />
                           Go Now · {selectedDestMeta.shortLabel}
@@ -819,8 +841,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => void onRemoveFromQueue(queuedStudents[0].id)}
-                        className="p-2.5 bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 rounded-xl border border-slate-700 cursor-pointer"
+                        disabled={busy}
+                        onClick={() => void runAction(() => onRemoveFromQueue(queuedStudents[0].id))}
+                        className="p-2.5 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-400 hover:text-rose-300 rounded-xl border border-slate-700 cursor-pointer disabled:cursor-not-allowed"
                         title={`Remove ${queuedStudents[0].name} from line`}
                         aria-label={`Remove ${queuedStudents[0].name} from line`}
                       >
@@ -851,8 +874,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => void onMoveQueueUp(st.id)}
-                              className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 rounded-xl cursor-pointer"
+                              disabled={busy}
+                              onClick={() => void runAction(() => onMoveQueueUp(st.id))}
+                              className="p-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 hover:text-amber-300 rounded-xl cursor-pointer disabled:cursor-not-allowed"
                               title={`Move ${st.name} up`}
                               aria-label={`Move ${st.name} up`}
                             >
@@ -860,8 +884,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => void onRemoveFromQueue(st.id)}
-                              className="p-2 bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 rounded-xl cursor-pointer"
+                              disabled={busy}
+                              onClick={() => void runAction(() => onRemoveFromQueue(st.id))}
+                              className="p-2 bg-slate-800 hover:bg-rose-950 disabled:opacity-40 text-slate-400 hover:text-rose-300 rounded-xl cursor-pointer disabled:cursor-not-allowed"
                               title={`Remove ${st.name} from line`}
                               aria-label={`Remove ${st.name} from line`}
                             >

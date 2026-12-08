@@ -432,7 +432,9 @@ function isValidFloorPlanShape(fp: unknown): boolean {
     return false;
   }
   const tables = obj.tables as Record<string, unknown> | null;
-  if (!tables || typeof tables !== 'object' || Object.keys(tables).length > 12) return false;
+  if (!tables || typeof tables !== 'object' || Array.isArray(tables) || Object.keys(tables).length > 12) {
+    return false;
+  }
   return true;
 }
 
@@ -701,6 +703,121 @@ async function healSectionDocument(
       // ignore if doc already missing
     }
     await setDoc(sectionRef, freshDoc);
+  }
+}
+
+function buildCleanStudentPayload(
+  raw: Record<string, unknown>,
+  sectionId: string,
+  studentId: string,
+  email: string,
+  forceFreshCreate: boolean = false
+): Record<string, unknown> {
+  const cleanId = sanitizeId(studentId, 'st');
+  const cleanSectionId = sanitizeId(sectionId, 'sec');
+  const rawName = typeof raw.name === 'string' ? raw.name : 'Student';
+  const rawBadge = typeof raw.badgeCode === 'string' ? clampText(raw.badgeCode, LIMITS.BADGE_CODE_MAX) : '';
+  const rawActiveDest =
+    typeof raw.activeDestination === 'string' &&
+    (raw.activeDestination === '' || VALID_DESTINATIONS.includes(raw.activeDestination as PassDestination))
+      ? raw.activeDestination
+      : undefined;
+  const rawAttStatus =
+    raw.attendanceStatus === 'present' ||
+    raw.attendanceStatus === 'absent' ||
+    raw.attendanceStatus === 'tardy'
+      ? raw.attendanceStatus
+      : undefined;
+
+  const validExistingCreator =
+    !forceFreshCreate &&
+    typeof raw.createdBy === 'string' &&
+    raw.createdBy.trim().length >= 3 &&
+    raw.createdBy.length <= LIMITS.EMAIL_MAX
+      ? raw.createdBy
+      : email;
+
+  const validExistingCreatedAt =
+    !forceFreshCreate && isFirestoreTimestamp(raw.createdAt)
+      ? raw.createdAt
+      : serverTimestamp();
+
+  const rawOutMs = Number(raw.outTimestamp ?? 0);
+  const out: Record<string, unknown> = {
+    id: cleanId,
+    workspaceId: WORKSPACE_ID,
+    sectionId: cleanSectionId,
+    name: clampText(rawName, LIMITS.STUDENT_NAME_MAX) || 'Student',
+    present: raw.present !== false,
+    passesUsed: clampPassCount(Number(raw.passesUsed ?? 0)),
+    outTimestamp: Number.isFinite(rawOutMs) && rawOutMs > 0 ? Math.round(rawOutMs) : 0,
+    createdBy: validExistingCreator,
+    updatedBy: email,
+    createdAt: validExistingCreatedAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (rawAttStatus) {
+    out.attendanceStatus = rawAttStatus;
+  }
+  if (rawBadge) {
+    out.badgeCode = rawBadge;
+  }
+  if (rawActiveDest !== undefined) {
+    out.activeDestination = rawActiveDest;
+  }
+
+  return out;
+}
+
+async function healStudentDocument(
+  studentRef: ReturnType<typeof doc>,
+  raw: Record<string, unknown>,
+  sectionId: string,
+  studentId: string,
+  email: string,
+  patch?: Record<string, unknown>
+): Promise<void> {
+  const mergedRaw = patch ? { ...raw, ...patch } : raw;
+  const cleanDoc = buildCleanStudentPayload(mergedRaw, sectionId, studentId, email, false);
+  try {
+    await setDoc(studentRef, cleanDoc);
+  } catch {
+    const freshDoc = buildCleanStudentPayload(mergedRaw, sectionId, studentId, email, true);
+    try {
+      await deleteDoc(studentRef);
+    } catch {
+      // ignore if doc already missing
+    }
+    await setDoc(studentRef, freshDoc);
+  }
+}
+
+async function updateStudentWithAutoHeal(
+  sectionId: string,
+  studentId: string,
+  patch: Record<string, unknown>,
+  email: string
+): Promise<void> {
+  const path = `${SECTIONS_PATH}/${sectionId}/students/${studentId}`;
+  const studentRef = doc(db, `${SECTIONS_PATH}/${sectionId}/students`, studentId);
+  const fullPatch: Record<string, unknown> = {
+    ...patch,
+    updatedBy: email,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await updateDoc(studentRef, fullPatch);
+  } catch (error) {
+    try {
+      const existingSnap = await getDoc(studentRef);
+      const raw = existingSnap.exists() ? (existingSnap.data() as Record<string, unknown>) : {};
+      await healStudentDocument(studentRef, raw, sectionId, studentId, email, fullPatch);
+      return;
+    } catch {
+      // fall through to standard error reporting
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -1350,12 +1467,15 @@ export async function markStudentAbsentAndRemoveFromGroups(
   } catch (error) {
     try {
       await updateSectionWithAutoHeal(sectionId, { groups: nextGroups }, email);
-      await updateDoc(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, studentId), {
-        present: false,
-        attendanceStatus: 'absent',
-        updatedBy: email,
-        updatedAt: serverTimestamp(),
-      });
+      await updateStudentWithAutoHeal(
+        sectionId,
+        studentId,
+        {
+          present: false,
+          attendanceStatus: 'absent',
+        },
+        email
+      );
       return;
     } catch {
       // fall through
@@ -1458,18 +1578,28 @@ export async function toggleStudentAttendance(
   attendanceStatus?: AttendanceStatus
 ): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
-  const path = `${SECTIONS_PATH}/${sectionId}/students/${studentId}`;
   const status: AttendanceStatus = attendanceStatus || (present ? 'present' : 'absent');
-  try {
-    await updateDoc(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, studentId), {
+  await updateStudentWithAutoHeal(
+    sectionId,
+    studentId,
+    {
       present: Boolean(present),
       attendanceStatus: status,
-      updatedBy: email,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+    },
+    email
+  );
+}
+
+export async function renameStudent(
+  sectionId: string,
+  studentId: string,
+  newName: string,
+  teacherEmail: string
+): Promise<void> {
+  const cleanName = clampText(newName, LIMITS.STUDENT_NAME_MAX);
+  if (!cleanName) return;
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  await updateStudentWithAutoHeal(sectionId, studentId, { name: cleanName }, email);
 }
 
 export async function updateStudentBadgeCode(
@@ -1479,16 +1609,12 @@ export async function updateStudentBadgeCode(
   teacherEmail: string
 ): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
-  const path = `${SECTIONS_PATH}/${sectionId}/students/${studentId}`;
-  try {
-    await updateDoc(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, studentId), {
-      badgeCode: clampText(badgeCode, LIMITS.BADGE_CODE_MAX),
-      updatedBy: email,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  await updateStudentWithAutoHeal(
+    sectionId,
+    studentId,
+    { badgeCode: clampText(badgeCode, LIMITS.BADGE_CODE_MAX) },
+    email
+  );
 }
 
 export async function markAllAttendance(
@@ -1515,9 +1641,24 @@ export async function markAllAttendance(
       });
       await batch.commit();
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  } catch {
+    for (const st of students) {
+      await updateStudentWithAutoHeal(
+        sectionId,
+        st.id,
+        {
+          present: Boolean(present),
+          attendanceStatus: status,
+        },
+        email
+      );
+    }
   }
+}
+
+function pairKeyIncludesStudent(pairKey: string, studentId: string): boolean {
+  const parts = pairKey.split('|');
+  return parts.length === 2 && (parts[0] === studentId || parts[1] === studentId);
 }
 
 export async function deleteStudent(
@@ -1525,37 +1666,104 @@ export async function deleteStudent(
   studentId: string,
   currentGroups: GroupEntry[],
   teacherEmail: string,
-  currentPassQueue: string[] = []
+  currentPassQueue: string[] = [],
+  extraSection?: {
+    keepApartPairs?: string[];
+    pairTogetherPairs?: string[];
+    recentPairKeys?: string[];
+    spotlightCalledIds?: string[];
+  }
 ): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
   const path = `${SECTIONS_PATH}/${sectionId}/students/${studentId}`;
+  const studentRef = doc(db, `${SECTIONS_PATH}/${sectionId}/students`, studentId);
+  const sectionRef = doc(db, SECTIONS_PATH, sectionId);
+
+  const hasStudentInGroups = currentGroups.some(
+    (g) =>
+      g.studentIds.includes(studentId) ||
+      (g.lockedStudentIds || []).includes(studentId) ||
+      Boolean(g.roles && studentId in g.roles)
+  );
+  const hasStudentInQueue = currentPassQueue.includes(studentId);
+  const hasInKeepApart = Boolean(
+    extraSection?.keepApartPairs?.some((pk) => pairKeyIncludesStudent(pk, studentId))
+  );
+  const hasInPairTogether = Boolean(
+    extraSection?.pairTogetherPairs?.some((pk) => pairKeyIncludesStudent(pk, studentId))
+  );
+  const hasInRecentPairs = Boolean(
+    extraSection?.recentPairKeys?.some((pk) => pairKeyIncludesStudent(pk, studentId))
+  );
+  const hasInSpotlight = Boolean(extraSection?.spotlightCalledIds?.includes(studentId));
+
+  const sectionCleanPatch: Record<string, unknown> = {};
+  if (hasStudentInGroups) {
+    sectionCleanPatch.groups = sanitizeGroups(
+      currentGroups.map((g) => {
+        const nextRoles = g.roles ? { ...g.roles } : {};
+        delete nextRoles[studentId];
+        return {
+          ...g,
+          studentIds: g.studentIds.filter((id) => id !== studentId),
+          lockedStudentIds: (g.lockedStudentIds || []).filter((id) => id !== studentId),
+          roles: nextRoles,
+        };
+      })
+    );
+  }
+  if (hasStudentInQueue) {
+    sectionCleanPatch.passQueue = sanitizePassQueue(
+      currentPassQueue.filter((id) => id !== studentId)
+    );
+  }
+  if (hasInKeepApart && extraSection?.keepApartPairs) {
+    sectionCleanPatch.keepApartPairs = sanitizePairKeyList(
+      extraSection.keepApartPairs.filter((pk) => !pairKeyIncludesStudent(pk, studentId)),
+      LIMITS.MAX_PAIR_RULES
+    );
+  }
+  if (hasInPairTogether && extraSection?.pairTogetherPairs) {
+    sectionCleanPatch.pairTogetherPairs = sanitizePairKeyList(
+      extraSection.pairTogetherPairs.filter((pk) => !pairKeyIncludesStudent(pk, studentId)),
+      LIMITS.MAX_PAIR_RULES
+    );
+  }
+  if (hasInRecentPairs && extraSection?.recentPairKeys) {
+    sectionCleanPatch.recentPairKeys = sanitizePairKeyList(
+      extraSection.recentPairKeys.filter((pk) => !pairKeyIncludesStudent(pk, studentId)),
+      LIMITS.MAX_RECENT_PAIRS
+    );
+  }
+  if (hasInSpotlight && extraSection?.spotlightCalledIds) {
+    sectionCleanPatch.spotlightCalledIds = extraSection.spotlightCalledIds
+      .filter((id) => id !== studentId)
+      .slice(0, 150);
+  }
+
+  const needsSectionPatch = Object.keys(sectionCleanPatch).length > 0;
+
   try {
     const batch = writeBatch(db);
-    batch.delete(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, studentId));
-    const hasStudentInGroups = currentGroups.some((g) => g.studentIds.includes(studentId));
-    const hasStudentInQueue = currentPassQueue.includes(studentId);
-    if (hasStudentInGroups || hasStudentInQueue) {
-      const sectionPatch: Record<string, unknown> = {
+    batch.delete(studentRef);
+    if (needsSectionPatch) {
+      batch.update(sectionRef, {
+        ...sectionCleanPatch,
         updatedBy: email,
         updatedAt: serverTimestamp(),
-      };
-      if (hasStudentInGroups) {
-        sectionPatch.groups = sanitizeGroups(
-          currentGroups.map((g) => ({
-            ...g,
-            studentIds: g.studentIds.filter((id) => id !== studentId),
-          }))
-        );
-      }
-      if (hasStudentInQueue) {
-        sectionPatch.passQueue = sanitizePassQueue(
-          currentPassQueue.filter((id) => id !== studentId)
-        );
-      }
-      batch.update(doc(db, SECTIONS_PATH, sectionId), sectionPatch);
+      });
     }
     await batch.commit();
   } catch (error) {
+    try {
+      await deleteDoc(studentRef);
+      if (needsSectionPatch) {
+        await updateSectionWithAutoHeal(sectionId, sectionCleanPatch, email);
+      }
+      return;
+    } catch {
+      // fall through to standard error reporting
+    }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -1580,9 +1788,9 @@ function buildPassLogPayload(params: {
     id: params.logId,
     workspaceId: WORKSPACE_ID,
     sectionId: sanitizeId(params.sectionId, 'sec'),
-    sectionName: clampText(params.sectionName || 'Class Period', LIMITS.SECTION_NAME_MAX),
+    sectionName: clampText(params.sectionName || 'Class Period', LIMITS.SECTION_NAME_MAX) || 'Class Period',
     studentId: sanitizeId(params.studentId, 'st'),
-    studentName: clampText(params.studentName || 'Student', LIMITS.STUDENT_NAME_MAX),
+    studentName: clampText(params.studentName || 'Student', LIMITS.STUDENT_NAME_MAX) || 'Student',
     action: params.action,
     ...(params.destination ? { destination: params.destination } : {}),
     ...(typeof params.quotaExempt === 'boolean' ? { quotaExempt: params.quotaExempt } : {}),
@@ -1624,44 +1832,59 @@ export async function issueStudentPass(
   const cleanDest: PassDestination = VALID_DESTINATIONS.includes(destination)
     ? destination
     : 'Restroom';
+  const studentPatch = {
+    passesUsed: nextCount,
+    outTimestamp: nowMs,
+    activeDestination: cleanDest,
+  };
+  const nextPassQueue = sanitizePassQueue(
+    currentPassQueue.filter((id) => id !== student.id)
+  );
+  const inQueue = currentPassQueue.includes(student.id);
+  const logPayload = buildPassLogPayload({
+    logId,
+    sectionId,
+    sectionName,
+    studentId: student.id,
+    studentName: student.name,
+    action: 'issued',
+    destination: cleanDest,
+    quotaExempt,
+    passesUsedAfter: nextCount,
+    durationMinutes: 0,
+    durationSeconds: 0,
+    takenAt: nowMs,
+    returnedAt: 0,
+    email,
+  });
 
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, student.id), {
-      passesUsed: nextCount,
-      outTimestamp: nowMs,
-      activeDestination: cleanDest,
+      ...studentPatch,
       updatedBy: email,
       updatedAt: serverTimestamp(),
     });
-    if (currentPassQueue.includes(student.id)) {
+    if (inQueue) {
       batch.update(doc(db, SECTIONS_PATH, sectionId), {
-        passQueue: sanitizePassQueue(currentPassQueue.filter((id) => id !== student.id)),
+        passQueue: nextPassQueue,
         updatedBy: email,
         updatedAt: serverTimestamp(),
       });
     }
-    batch.set(
-      doc(db, PASS_LOGS_PATH, logId),
-      buildPassLogPayload({
-        logId,
-        sectionId,
-        sectionName,
-        studentId: student.id,
-        studentName: student.name,
-        action: 'issued',
-        destination: cleanDest,
-        quotaExempt,
-        passesUsedAfter: nextCount,
-        durationMinutes: 0,
-        durationSeconds: 0,
-        takenAt: nowMs,
-        returnedAt: 0,
-        email,
-      })
-    );
+    batch.set(doc(db, PASS_LOGS_PATH, logId), logPayload);
     await batch.commit();
   } catch (error) {
+    try {
+      await updateStudentWithAutoHeal(sectionId, student.id, studentPatch, email);
+      if (inQueue) {
+        await updateSectionWithAutoHeal(sectionId, { passQueue: nextPassQueue }, email);
+      }
+      await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
+      return;
+    } catch {
+      // fall through to standard error reporting
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1686,37 +1909,45 @@ export async function returnStudentPass(
   )
     ? (student.activeDestination as PassDestination)
     : 'Restroom';
+  const studentPatch = {
+    passesUsed: clampPassCount(student.passesUsed),
+    outTimestamp: 0,
+    activeDestination: '',
+  };
+  const logPayload = buildPassLogPayload({
+    logId,
+    sectionId,
+    sectionName,
+    studentId: student.id,
+    studentName: student.name,
+    action: 'returned',
+    destination: activeDest,
+    quotaExempt,
+    passesUsedAfter: clampPassCount(student.passesUsed),
+    durationMinutes: elapsedMins,
+    durationSeconds: elapsedSeconds,
+    takenAt: takenAtMs,
+    returnedAt: nowMs,
+    email,
+  });
 
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, student.id), {
-      passesUsed: clampPassCount(student.passesUsed),
-      outTimestamp: 0,
-      activeDestination: '',
+      ...studentPatch,
       updatedBy: email,
       updatedAt: serverTimestamp(),
     });
-    batch.set(
-      doc(db, PASS_LOGS_PATH, logId),
-      buildPassLogPayload({
-        logId,
-        sectionId,
-        sectionName,
-        studentId: student.id,
-        studentName: student.name,
-        action: 'returned',
-        destination: activeDest,
-        quotaExempt,
-        passesUsedAfter: student.passesUsed,
-        durationMinutes: elapsedMins,
-        durationSeconds: elapsedSeconds,
-        takenAt: takenAtMs,
-        returnedAt: nowMs,
-        email,
-      })
-    );
+    batch.set(doc(db, PASS_LOGS_PATH, logId), logPayload);
     await batch.commit();
   } catch (error) {
+    try {
+      await updateStudentWithAutoHeal(sectionId, student.id, studentPatch, email);
+      await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
+      return;
+    } catch {
+      // fall through to standard error reporting
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1736,34 +1967,42 @@ export async function adjustStudentPassCount(
   const nextCount = clampPassCount(target, effectiveMax);
   const logId = generateId('log');
   const path = `${SECTIONS_PATH}/${sectionId}/students/${student.id}`;
+  const studentPatch = {
+    passesUsed: nextCount,
+    outTimestamp: student.outTimestamp > 0 ? Math.round(student.outTimestamp) : 0,
+  };
+  const logPayload = buildPassLogPayload({
+    logId,
+    sectionId,
+    sectionName,
+    studentId: student.id,
+    studentName: student.name,
+    action: 'adjusted',
+    passesUsedAfter: nextCount,
+    durationMinutes: 0,
+    durationSeconds: 0,
+    takenAt: Date.now(),
+    returnedAt: 0,
+    email,
+  });
 
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, `${SECTIONS_PATH}/${sectionId}/students`, student.id), {
-      passesUsed: nextCount,
-      outTimestamp: student.outTimestamp || 0,
+      ...studentPatch,
       updatedBy: email,
       updatedAt: serverTimestamp(),
     });
-    batch.set(
-      doc(db, PASS_LOGS_PATH, logId),
-      buildPassLogPayload({
-        logId,
-        sectionId,
-        sectionName,
-        studentId: student.id,
-        studentName: student.name,
-        action: 'adjusted',
-        passesUsedAfter: nextCount,
-        durationMinutes: 0,
-        durationSeconds: 0,
-        takenAt: Date.now(),
-        returnedAt: 0,
-        email,
-      })
-    );
+    batch.set(doc(db, PASS_LOGS_PATH, logId), logPayload);
     await batch.commit();
   } catch (error) {
+    try {
+      await updateStudentWithAutoHeal(sectionId, student.id, studentPatch, email);
+      await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
+      return;
+    } catch {
+      // fall through to standard error reporting
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1876,6 +2115,20 @@ export async function resetQuarterPasses(
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
   const path = `${SECTIONS_PATH}/${sectionId}/students`;
   const logId = generateId('log');
+  const logPayload = buildPassLogPayload({
+    logId,
+    sectionId,
+    sectionName,
+    studentId: 'ALL',
+    studentName: `All Students (${students.length})`,
+    action: 'reset',
+    passesUsedAfter: 0,
+    durationMinutes: 0,
+    durationSeconds: 0,
+    takenAt: Date.now(),
+    returnedAt: 0,
+    email,
+  });
 
   try {
     const batch = writeBatch(db);
@@ -1887,25 +2140,23 @@ export async function resetQuarterPasses(
         updatedAt: serverTimestamp(),
       });
     });
-    batch.set(
-      doc(db, PASS_LOGS_PATH, logId),
-      buildPassLogPayload({
-        logId,
-        sectionId,
-        sectionName,
-        studentId: 'ALL',
-        studentName: `All Students (${students.length})`,
-        action: 'reset',
-        passesUsedAfter: 0,
-        durationMinutes: 0,
-        durationSeconds: 0,
-        takenAt: Date.now(),
-        returnedAt: 0,
-        email,
-      })
-    );
+    batch.set(doc(db, PASS_LOGS_PATH, logId), logPayload);
     await batch.commit();
   } catch (error) {
+    try {
+      for (const st of students) {
+        await updateStudentWithAutoHeal(
+          sectionId,
+          st.id,
+          { passesUsed: 0, outTimestamp: 0 },
+          email
+        );
+      }
+      await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
+      return;
+    } catch {
+      // fall through to standard error reporting
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1918,6 +2169,8 @@ export interface LegacyOrCloudBackupSection {
     id?: string;
     name: string;
     present?: boolean;
+    attendanceStatus?: AttendanceStatus;
+    badgeCode?: string;
     passesUsed?: number;
     outTimestamp?: number | null;
   }>;
@@ -1925,6 +2178,8 @@ export interface LegacyOrCloudBackupSection {
     id?: string;
     name: string;
     present?: boolean;
+    attendanceStatus?: AttendanceStatus;
+    badgeCode?: string;
     passesUsed?: number;
     outTimestamp?: number | null;
   }>;
@@ -1984,12 +2239,21 @@ export async function importBackupToFirestore(
       const preparedStudents = rawRoster.map((st, idx) => {
         const cleanId = sanitizeId(st.id || `st_${idx + 1}`, `st_${idx + 1}`);
         if (st.id) studentIdMap.set(st.id, cleanId);
+        const cleanBadge = typeof st.badgeCode === 'string' ? clampText(st.badgeCode, LIMITS.BADGE_CODE_MAX) : '';
+        const cleanAtt: AttendanceStatus | undefined =
+          st.attendanceStatus === 'present' ||
+          st.attendanceStatus === 'absent' ||
+          st.attendanceStatus === 'tardy'
+            ? st.attendanceStatus
+            : undefined;
         return {
           id: cleanId,
           workspaceId: WORKSPACE_ID,
           sectionId: secId,
-          name: clampText(st.name || `Student ${idx + 1}`, LIMITS.STUDENT_NAME_MAX),
+          name: clampText(st.name || `Student ${idx + 1}`, LIMITS.STUDENT_NAME_MAX) || `Student ${idx + 1}`,
           present: st.present !== false,
+          ...(cleanAtt ? { attendanceStatus: cleanAtt } : {}),
+          ...(cleanBadge ? { badgeCode: cleanBadge } : {}),
           passesUsed: clampPassCount(st.passesUsed ?? 0),
           outTimestamp: typeof st.outTimestamp === 'number' && st.outTimestamp > 0 ? st.outTimestamp : 0,
           createdBy: email,
