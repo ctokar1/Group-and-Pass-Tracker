@@ -195,6 +195,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGuardianContact(g) {
+      return g is map
+        && g.keys().hasAll(['name'])
+        && g.keys().hasOnly(['name', 'email', 'phone'])
+        && g.name is string && g.name.size() >= 1 && g.name.size() <= 100
+        && (!('email' in g) || (g.email is string && g.email.size() <= 256))
+        && (!('phone' in g) || (g.phone is string && g.phone.size() <= 160));
+    }
+
     function isValidStudent(data, workspaceId, sectionId, studentId) {
       return data.keys().hasAll([
           'id', 'workspaceId', 'sectionId', 'name', 'present',
@@ -202,8 +211,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'workspaceId', 'sectionId', 'name', 'present',
-          'attendanceStatus', 'badgeCode', 'activeDestination',
-          'passesUsed', 'outTimestamp', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+          'attendanceStatus', 'badgeCode', 'stateId', 'gender', 'pronouns', 'guardians',
+          'activeDestination', 'passesUsed', 'outTimestamp', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.id == studentId
         && data.workspaceId == workspaceId
@@ -215,6 +224,14 @@ service cloud.firestore {
         && data.present is bool
         && (!('attendanceStatus' in data) || (data.attendanceStatus is string && data.attendanceStatus in ['present', 'absent', 'tardy']))
         && (!('badgeCode' in data) || (data.badgeCode is string && data.badgeCode.size() <= 32))
+        && (!('stateId' in data) || (data.stateId is string && data.stateId.size() <= 32))
+        && (!('gender' in data) || (data.gender is string && data.gender.size() <= 24))
+        && (!('pronouns' in data) || (data.pronouns is string && data.pronouns.size() <= 40))
+        && (!('guardians' in data) || (
+          data.guardians is list
+          && data.guardians.size() <= 6
+          && (data.guardians.size() == 0 || isValidGuardianContact(data.guardians[0]))
+        ))
         && (!('activeDestination' in data) || (data.activeDestination is string && data.activeDestination in ['', 'Restroom', 'Water', 'Nurse', 'Counselor', 'Main Office']))
         && data.passesUsed is int && data.passesUsed >= 0 && data.passesUsed <= 10
         && (data.outTimestamp is int || data.outTimestamp is float)
@@ -412,6 +429,10 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedBy', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['badgeCode', 'updatedBy', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'badgeCode', 'updatedBy', 'updatedAt']) ||
+              // Action: Update student profile info & parent/guardian contacts (manual or report sync)
+              incoming().diff(existing()).affectedKeys().hasOnly(['stateId', 'gender', 'pronouns', 'guardians', 'updatedBy', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'stateId', 'gender', 'pronouns', 'guardians', 'updatedBy', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'badgeCode', 'stateId', 'gender', 'pronouns', 'guardians', 'updatedBy', 'updatedAt']) ||
               // Self-heal legacy/malformed student docs only when missing required fields or malformed types
               (
                 (
@@ -430,8 +451,9 @@ service cloud.firestore {
                 )
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'id', 'workspaceId', 'sectionId', 'name', 'present',
-                  'attendanceStatus', 'badgeCode', 'activeDestination',
-                  'passesUsed', 'outTimestamp', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+                  'attendanceStatus', 'badgeCode', 'stateId', 'gender', 'pronouns', 'guardians',
+                  'activeDestination', 'passesUsed', 'outTimestamp',
+                  'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
                 ])
               )
             );

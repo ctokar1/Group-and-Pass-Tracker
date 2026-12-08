@@ -210,6 +210,25 @@
           "description": "Optional student ID badge code for kiosk scan check-in/out.",
           "maxLength": 32
         },
+        "stateId": {
+          "type": "string",
+          "description": "Optional state student ID number from Infinite Campus / SIS roster report.",
+          "maxLength": 32
+        },
+        "gender": {
+          "type": "string",
+          "description": "Student gender code from Infinite Campus / SIS roster report.",
+          "maxLength": 24
+        },
+        "pronouns": {
+          "type": "string",
+          "description": "Optional student pronouns from Infinite Campus / SIS roster report.",
+          "maxLength": 40
+        },
+        "guardians": {
+          "type": "array",
+          "description": "Bounded list of up to 6 parent/guardian contact entries with name, optional email, and optional phone numbers."
+        },
         "passesUsed": {
           "type": "number",
           "description": "Number of quarter bathroom passes used (0-10)."

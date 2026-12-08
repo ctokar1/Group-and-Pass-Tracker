@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckSquare,
   FileText,
+  FileUp,
   History,
   IdCard,
   Mail,
@@ -9,6 +10,7 @@ import {
   Sparkles,
   Trash2,
   UserCheck,
+  UserCog,
   UserPlus,
   XSquare,
 } from 'lucide-react';
@@ -34,6 +36,8 @@ interface ClassRosterTabProps {
   onMarkAllAttendance: (present: boolean) => Promise<void>;
   onDeleteStudent: (studentId: string) => Promise<void>;
   onOpenStudentHistory: (student: StudentDoc) => void;
+  onOpenStudentInfo: (student: StudentDoc) => void;
+  onOpenReportUpload: () => void;
   onOpenReferralEmail?: (student?: StudentDoc) => void;
 }
 
@@ -50,6 +54,8 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
   onMarkAllAttendance,
   onDeleteStudent,
   onOpenStudentHistory,
+  onOpenStudentInfo,
+  onOpenReportUpload,
   onOpenReferralEmail,
 }) => {
   const [newStudentName, setNewStudentName] = useState('');
@@ -231,6 +237,15 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenReportUpload}
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-extrabold rounded-lg border border-slate-700 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              title="Upload Section Rosters PDF report to sync State IDs, gender, pronouns & guardian contacts"
+            >
+              <FileUp className="w-3.5 h-3.5" />
+              Import Student Info (PDF)
+            </button>
             {onOpenReferralEmail && (
               <button
                 type="button"
@@ -391,53 +406,72 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                         </div>
                       )}
 
-                      {isEditingBadge ? (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void onUpdateBadgeCode(st.id, badgeDraft.trim()).then(() =>
-                              setEditingBadgeId(null)
-                            );
-                          }}
-                          className="flex items-center gap-1 mt-1"
-                        >
-                          <input
-                            type="text"
-                            value={badgeDraft}
-                            onChange={(e) => setBadgeDraft(e.target.value)}
-                            maxLength={LIMITS.BADGE_CODE_MAX}
-                            placeholder="Badge / ID #"
-                            autoFocus
-                            className="w-28 bg-slate-950 border border-amber-400/70 rounded px-2 py-0.5 text-[11px] font-mono-tabular text-white focus:outline-none"
-                          />
-                          <button
-                            type="submit"
-                            className="px-2 py-0.5 bg-amber-400 text-black font-black text-[10px] rounded cursor-pointer"
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[11px] text-slate-400">
+                        {isEditingBadge ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void onUpdateBadgeCode(st.id, badgeDraft.trim()).then(() =>
+                                setEditingBadgeId(null)
+                              );
+                            }}
+                            className="flex items-center gap-1"
                           >
-                            Save
-                          </button>
+                            <input
+                              type="text"
+                              value={badgeDraft}
+                              onChange={(e) => setBadgeDraft(e.target.value)}
+                              maxLength={LIMITS.BADGE_CODE_MAX}
+                              placeholder="Badge / ID #"
+                              autoFocus
+                              className="w-28 bg-slate-950 border border-amber-400/70 rounded px-2 py-0.5 text-[11px] font-mono-tabular text-white focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="px-2 py-0.5 bg-amber-400 text-black font-black text-[10px] rounded cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingBadgeId(null)}
+                              className="px-1.5 py-0.5 bg-slate-800 text-slate-300 text-[10px] rounded cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => setEditingBadgeId(null)}
-                            className="px-1.5 py-0.5 bg-slate-800 text-slate-300 text-[10px] rounded cursor-pointer"
+                            onClick={() => {
+                              setEditingBadgeId(st.id);
+                              setBadgeDraft(st.badgeCode || '');
+                            }}
+                            className="hover:text-amber-300 font-mono-tabular inline-flex items-center gap-1 cursor-pointer"
+                            title="Set or edit Kiosk student ID / badge code"
                           >
-                            Cancel
+                            <IdCard className="w-3 h-3" />
+                            {st.badgeCode ? `Badge: ${st.badgeCode}` : 'Set Badge ID'}
                           </button>
-                        </form>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingBadgeId(st.id);
-                            setBadgeDraft(st.badgeCode || '');
-                          }}
-                          className="text-[11px] text-slate-400 hover:text-amber-300 font-mono-tabular inline-flex items-center gap-1 cursor-pointer"
-                          title="Set or edit Kiosk student ID / badge code"
-                        >
-                          <IdCard className="w-3 h-3" />
-                          {st.badgeCode ? `ID: ${st.badgeCode}` : 'Set Badge ID'}
-                        </button>
-                      )}
+                        )}
+                        {st.stateId && (
+                          <span className="font-mono-tabular text-amber-300/90">
+                            State ID: #{st.stateId}
+                          </span>
+                        )}
+                        {(st.gender || st.pronouns) && (
+                          <span className="text-slate-300">
+                            {[st.gender, st.pronouns].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                        {st.guardians && st.guardians.length > 0 && (
+                          <span className="text-emerald-300/90 truncate max-w-[230px]">
+                            {st.guardians.length === 1
+                              ? `Guardian: ${st.guardians[0].name}`
+                              : `${st.guardians.length} Guardians`}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -456,6 +490,20 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                     <span className="text-xs font-mono-tabular text-slate-400">
                       {Math.max(0, maxPasses - st.passesUsed)}/{maxPasses} passes
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudentInfo(st)}
+                      className={`px-2.5 py-1 bg-slate-800 hover:bg-slate-700 font-bold text-xs rounded-lg border flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        st.stateId || (st.guardians && st.guardians.length > 0)
+                          ? 'text-slate-100 border-slate-600'
+                          : 'text-slate-300 border-slate-700'
+                      }`}
+                      title={`View or edit student info & guardian contacts for ${st.name}`}
+                      aria-label={`View or edit info for ${st.name}`}
+                    >
+                      <UserCog className="w-3.5 h-3.5 text-amber-300" />
+                      Info
+                    </button>
                     <button
                       type="button"
                       onClick={() => onOpenStudentHistory(st)}

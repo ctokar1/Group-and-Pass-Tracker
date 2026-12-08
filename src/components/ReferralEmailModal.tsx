@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCopy,
+  ExternalLink,
   FileText,
   Mail,
   RotateCcw,
@@ -27,6 +28,7 @@ import {
 
 const STUDENT_COHORT_STORAGE_KEY = 'tiger_student_cohorts_v1';
 const SECTION_COHORT_STORAGE_KEY = 'tiger_section_cohorts_v1';
+const PARENT_EMAIL_STORAGE_KEY = 'tiger_parent_emails_v1';
 const TEACHER_SIGN_STORAGE_KEY = 'tiger_teacher_signature_v1';
 
 export interface ReferralModalInitialContext {
@@ -130,6 +132,7 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
   const [emailSubjectDirty, setEmailSubjectDirty] = useState(false);
   const [emailBodyDraft, setEmailBodyDraft] = useState('');
   const [emailBodyDirty, setEmailBodyDirty] = useState(false);
+  const [parentEmailTo, setParentEmailTo] = useState('');
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -139,6 +142,16 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
 
     const studentCohorts = readStorageMap(STUDENT_COHORT_STORAGE_KEY);
     const sectionCohorts = readStorageMap(SECTION_COHORT_STORAGE_KEY);
+    const parentEmails = readStorageMap(PARENT_EMAIL_STORAGE_KEY);
+
+    const getSyncedEmails = (st?: StudentDoc) =>
+      Array.from(
+        new Set(
+          (st?.guardians || [])
+            .map((g) => g.email?.trim() || '')
+            .filter(Boolean)
+        )
+      ).join(', ');
 
     const matchedStudent =
       (initialContext?.studentId && sortedStudents.find((s) => s.id === initialContext.studentId)) ||
@@ -148,6 +161,11 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
     setSelectedStudentId(initialSid);
     setManualStudentName(
       initialSid === '__custom__' ? initialContext?.studentName || '' : ''
+    );
+    setParentEmailTo(
+      matchedStudent
+        ? parentEmails[matchedStudent.id] || getSyncedEmails(matchedStudent)
+        : ''
     );
 
     const rememberedCohort =
@@ -310,15 +328,33 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
     const matched = sortedStudents.find((s) => s.id === nextId);
     if (matched) {
       const studentCohorts = readStorageMap(STUDENT_COHORT_STORAGE_KEY);
+      const parentEmails = readStorageMap(PARENT_EMAIL_STORAGE_KEY);
+      const syncedEmails = Array.from(
+        new Set(
+          (matched.guardians || [])
+            .map((g) => g.email?.trim() || '')
+            .filter(Boolean)
+        )
+      ).join(', ');
       if (studentCohorts[matched.id]) {
         setCohort(studentCohorts[matched.id]);
       }
+      setParentEmailTo(parentEmails[matched.id] || syncedEmails);
       if (matched.attendanceStatus === 'tardy') {
         setInfractions(['tardy']);
       } else if (matched.passesUsed >= maxPasses) {
         setInfractions(['bathroom']);
         setOccurrence(Math.max(1, matched.passesUsed));
       }
+    } else {
+      setParentEmailTo('');
+    }
+  };
+
+  const handleParentEmailToChange = (nextEmail: string) => {
+    setParentEmailTo(nextEmail);
+    if (activeStudent) {
+      writeStorageValue(PARENT_EMAIL_STORAGE_KEY, activeStudent.id, nextEmail);
     }
   };
 
@@ -353,9 +389,25 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
   const hasSettingResponseDocumented =
     selectedResponseIds.length > 0 || customIntervention.trim().length > 0;
 
-  const mailtoHref = `mailto:?subject=${encodeURIComponent(
+  const mailtoHref = `mailto:${encodeURIComponent(
+    parentEmailTo.trim()
+  )}?subject=${encodeURIComponent(
     emailSubjectDraft
   )}&body=${encodeURIComponent(emailBodyDraft)}`;
+
+  const gmailParams = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    su: emailSubjectDraft,
+    body: emailBodyDraft,
+  });
+  if (parentEmailTo.trim()) {
+    gmailParams.set('to', parentEmailTo.trim());
+  }
+  if (teacherEmail.trim()) {
+    gmailParams.set('authuser', teacherEmail.trim());
+  }
+  const gmailComposeHref = `https://mail.google.com/mail/?${gmailParams.toString()}`;
 
   return (
     <div
@@ -981,11 +1033,22 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
                       </button>
                     )}
                     <a
+                      href={gmailComposeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+                      title="Open pre-filled email compose window in Gmail"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open in Gmail
+                    </a>
+                    <a
                       href={mailtoHref}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 whitespace-nowrap"
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 whitespace-nowrap"
+                      title="Open in your device's default mail app"
                     >
                       <Mail className="w-3.5 h-3.5" />
-                      Open Email Draft
+                      Mail App
                     </a>
                     <button
                       type="button"
@@ -996,7 +1059,7 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
                           `Copied Parent/Guardian email for ${resolvedStudentName}`
                         )
                       }
-                      className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer"
                     >
                       {copiedKey === 'emailBody' ? (
                         <>
@@ -1011,6 +1074,51 @@ export const ReferralEmailModal: React.FC<ReferralEmailModalProps> = ({
                       )}
                     </button>
                   </div>
+                </div>
+
+                {/* Optional Parent/Guardian Email Address */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="ref-email-to"
+                    className="text-[11px] font-semibold text-slate-400 block"
+                  >
+                    Parent/Guardian Email Address (optional — or enter in Gmail)
+                  </label>
+                  <input
+                    id="ref-email-to"
+                    type="text"
+                    value={parentEmailTo}
+                    onChange={(e) => handleParentEmailToChange(e.target.value)}
+                    placeholder="guardian@example.com"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  {activeStudent?.guardians && activeStudent.guardians.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                      <span className="text-slate-400 font-semibold">Saved contacts:</span>
+                      {activeStudent.guardians.map((g, idx) => (
+                        <button
+                          key={`${g.name}_${idx}`}
+                          type="button"
+                          onClick={() => {
+                            if (g.email) handleParentEmailToChange(g.email);
+                          }}
+                          disabled={!g.email}
+                          title={g.phone ? `${g.name} · ${g.phone}` : g.name}
+                          className={`px-2 py-0.5 rounded-lg border text-left transition-colors ${
+                            g.email
+                              ? parentEmailTo === g.email
+                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold cursor-pointer'
+                                : 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-300 cursor-pointer'
+                              : 'bg-slate-950/40 border-slate-800 text-slate-500 cursor-default'
+                          }`}
+                        >
+                          {g.name}
+                          {g.email ? ` (${g.email})` : ''}
+                          {g.phone ? ` · ${g.phone}` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Email Subject Row */}

@@ -29,6 +29,7 @@ import {
   type ClassSectionDoc,
   type FloorPlanLayout,
   type GroupEntry,
+  type GuardianContact,
   type PassAction,
   type PassDestination,
   type PassLogDoc,
@@ -706,6 +707,33 @@ async function healSectionDocument(
   }
 }
 
+export function sanitizeGuardians(raw: unknown): GuardianContact[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GuardianContact[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const g = item as Partial<GuardianContact>;
+    const cleanName = typeof g.name === 'string' ? clampText(g.name, LIMITS.GUARDIAN_NAME_MAX) : '';
+    if (!cleanName) continue;
+    const cleanEmail = typeof g.email === 'string' ? clampText(g.email, LIMITS.EMAIL_MAX) : '';
+    const cleanPhone =
+      typeof g.phone === 'string' ? clampText(g.phone, LIMITS.GUARDIAN_PHONE_MAX) : '';
+    const entry: GuardianContact = { name: cleanName };
+    if (cleanEmail) entry.email = cleanEmail;
+    if (cleanPhone) entry.phone = cleanPhone;
+    out.push(entry);
+    if (out.length >= LIMITS.MAX_GUARDIANS) break;
+  }
+  return out;
+}
+
+export interface StudentProfileInput {
+  stateId?: string;
+  gender?: string;
+  pronouns?: string;
+  guardians?: GuardianContact[];
+}
+
 function buildCleanStudentPayload(
   raw: Record<string, unknown>,
   sectionId: string,
@@ -717,6 +745,10 @@ function buildCleanStudentPayload(
   const cleanSectionId = sanitizeId(sectionId, 'sec');
   const rawName = typeof raw.name === 'string' ? raw.name : 'Student';
   const rawBadge = typeof raw.badgeCode === 'string' ? clampText(raw.badgeCode, LIMITS.BADGE_CODE_MAX) : '';
+  const rawStateId = typeof raw.stateId === 'string' ? clampText(raw.stateId, LIMITS.STATE_ID_MAX) : '';
+  const rawGender = typeof raw.gender === 'string' ? clampText(raw.gender, LIMITS.GENDER_MAX) : '';
+  const rawPronouns = typeof raw.pronouns === 'string' ? clampText(raw.pronouns, LIMITS.PRONOUNS_MAX) : '';
+  const rawGuardians = Array.isArray(raw.guardians) ? sanitizeGuardians(raw.guardians) : undefined;
   const rawActiveDest =
     typeof raw.activeDestination === 'string' &&
     (raw.activeDestination === '' || VALID_DESTINATIONS.includes(raw.activeDestination as PassDestination))
@@ -762,6 +794,18 @@ function buildCleanStudentPayload(
   }
   if (rawBadge) {
     out.badgeCode = rawBadge;
+  }
+  if ('stateId' in raw) {
+    out.stateId = rawStateId;
+  }
+  if ('gender' in raw) {
+    out.gender = rawGender;
+  }
+  if ('pronouns' in raw) {
+    out.pronouns = rawPronouns;
+  }
+  if (rawGuardians !== undefined) {
+    out.guardians = rawGuardians;
   }
   if (rawActiveDest !== undefined) {
     out.activeDestination = rawActiveDest;
@@ -1522,16 +1566,27 @@ export async function addStudent(
 
 export async function bulkAddStudents(
   sectionId: string,
-  entries: Array<string | { name: string; badgeCode?: string }>,
+  entries: Array<string | ({ name: string; badgeCode?: string } & StudentProfileInput)>,
   teacherEmail: string
 ): Promise<number> {
   const cleanEntries = entries
     .map((entry) =>
       typeof entry === 'string'
-        ? { name: clampText(entry, LIMITS.STUDENT_NAME_MAX), badgeCode: '' }
+        ? {
+            name: clampText(entry, LIMITS.STUDENT_NAME_MAX),
+            badgeCode: '',
+            stateId: '',
+            gender: '',
+            pronouns: '',
+            guardians: [] as GuardianContact[],
+          }
         : {
             name: clampText(entry.name, LIMITS.STUDENT_NAME_MAX),
             badgeCode: clampText(entry.badgeCode || '', LIMITS.BADGE_CODE_MAX),
+            stateId: clampText(entry.stateId || '', LIMITS.STATE_ID_MAX),
+            gender: clampText(entry.gender || '', LIMITS.GENDER_MAX),
+            pronouns: clampText(entry.pronouns || '', LIMITS.PRONOUNS_MAX),
+            guardians: sanitizeGuardians(entry.guardians),
           }
     )
     .filter((e) => e.name.length > 0);
@@ -1554,6 +1609,10 @@ export async function bulkAddStudents(
           present: true,
           attendanceStatus: 'present',
           ...(entry.badgeCode ? { badgeCode: entry.badgeCode } : {}),
+          ...(entry.stateId ? { stateId: entry.stateId } : {}),
+          ...(entry.gender ? { gender: entry.gender } : {}),
+          ...(entry.pronouns ? { pronouns: entry.pronouns } : {}),
+          ...(entry.guardians.length > 0 ? { guardians: entry.guardians } : {}),
           passesUsed: 0,
           outTimestamp: 0,
           createdBy: email,
@@ -1615,6 +1674,68 @@ export async function updateStudentBadgeCode(
     { badgeCode: clampText(badgeCode, LIMITS.BADGE_CODE_MAX) },
     email
   );
+}
+
+export async function updateStudentProfile(
+  sectionId: string,
+  studentId: string,
+  profile: StudentProfileInput & { name?: string; badgeCode?: string },
+  teacherEmail: string
+): Promise<void> {
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const patch: Record<string, unknown> = {
+    stateId: clampText(profile.stateId || '', LIMITS.STATE_ID_MAX),
+    gender: clampText(profile.gender || '', LIMITS.GENDER_MAX),
+    pronouns: clampText(profile.pronouns || '', LIMITS.PRONOUNS_MAX),
+    guardians: sanitizeGuardians(profile.guardians),
+  };
+  if (typeof profile.name === 'string' && profile.name.trim()) {
+    patch.name = clampText(profile.name, LIMITS.STUDENT_NAME_MAX);
+  }
+  if (typeof profile.badgeCode === 'string') {
+    patch.badgeCode = clampText(profile.badgeCode, LIMITS.BADGE_CODE_MAX);
+  }
+  await updateStudentWithAutoHeal(sectionId, studentId, patch, email);
+}
+
+export async function batchApplyStudentProfiles(
+  sectionId: string,
+  updates: Array<{ studentId: string; profile: StudentProfileInput }>,
+  teacherEmail: string
+): Promise<number> {
+  if (updates.length === 0) return 0;
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const path = `${SECTIONS_PATH}/${sectionId}/students`;
+  const cleanUpdates = updates.map((u) => ({
+    studentId: sanitizeId(u.studentId, 'st'),
+    patch: {
+      stateId: clampText(u.profile.stateId || '', LIMITS.STATE_ID_MAX),
+      gender: clampText(u.profile.gender || '', LIMITS.GENDER_MAX),
+      pronouns: clampText(u.profile.pronouns || '', LIMITS.PRONOUNS_MAX),
+      guardians: sanitizeGuardians(u.profile.guardians),
+    },
+  }));
+
+  try {
+    for (let i = 0; i < cleanUpdates.length; i += 400) {
+      const chunk = cleanUpdates.slice(i, i + 400);
+      const batch = writeBatch(db);
+      chunk.forEach((item) => {
+        batch.update(doc(db, path, item.studentId), {
+          ...item.patch,
+          updatedBy: email,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+    return cleanUpdates.length;
+  } catch {
+    for (const item of cleanUpdates) {
+      await updateStudentWithAutoHeal(sectionId, item.studentId, item.patch, email);
+    }
+    return cleanUpdates.length;
+  }
 }
 
 export async function markAllAttendance(
@@ -2171,6 +2292,10 @@ export interface LegacyOrCloudBackupSection {
     present?: boolean;
     attendanceStatus?: AttendanceStatus;
     badgeCode?: string;
+    stateId?: string;
+    gender?: string;
+    pronouns?: string;
+    guardians?: GuardianContact[];
     passesUsed?: number;
     outTimestamp?: number | null;
   }>;
@@ -2180,6 +2305,10 @@ export interface LegacyOrCloudBackupSection {
     present?: boolean;
     attendanceStatus?: AttendanceStatus;
     badgeCode?: string;
+    stateId?: string;
+    gender?: string;
+    pronouns?: string;
+    guardians?: GuardianContact[];
     passesUsed?: number;
     outTimestamp?: number | null;
   }>;
@@ -2240,6 +2369,10 @@ export async function importBackupToFirestore(
         const cleanId = sanitizeId(st.id || `st_${idx + 1}`, `st_${idx + 1}`);
         if (st.id) studentIdMap.set(st.id, cleanId);
         const cleanBadge = typeof st.badgeCode === 'string' ? clampText(st.badgeCode, LIMITS.BADGE_CODE_MAX) : '';
+        const cleanStateId = typeof st.stateId === 'string' ? clampText(st.stateId, LIMITS.STATE_ID_MAX) : '';
+        const cleanGender = typeof st.gender === 'string' ? clampText(st.gender, LIMITS.GENDER_MAX) : '';
+        const cleanPronouns = typeof st.pronouns === 'string' ? clampText(st.pronouns, LIMITS.PRONOUNS_MAX) : '';
+        const cleanGuardians = sanitizeGuardians(st.guardians);
         const cleanAtt: AttendanceStatus | undefined =
           st.attendanceStatus === 'present' ||
           st.attendanceStatus === 'absent' ||
@@ -2254,6 +2387,10 @@ export async function importBackupToFirestore(
           present: st.present !== false,
           ...(cleanAtt ? { attendanceStatus: cleanAtt } : {}),
           ...(cleanBadge ? { badgeCode: cleanBadge } : {}),
+          ...(cleanStateId ? { stateId: cleanStateId } : {}),
+          ...(cleanGender ? { gender: cleanGender } : {}),
+          ...(cleanPronouns ? { pronouns: cleanPronouns } : {}),
+          ...(cleanGuardians.length > 0 ? { guardians: cleanGuardians } : {}),
           passesUsed: clampPassCount(st.passesUsed ?? 0),
           outTimestamp: typeof st.outTimestamp === 'number' && st.outTimestamp > 0 ? st.outTimestamp : 0,
           createdBy: email,

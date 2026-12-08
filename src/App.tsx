@@ -13,6 +13,7 @@ import {
   adjustStudentPassCount,
   applyDefaultGroupingToAllSections,
   applyFloorPlanToAllSections,
+  batchApplyStudentProfiles,
   bulkAddStudents,
   clearPassLogs,
   createSection,
@@ -44,8 +45,10 @@ import {
   updateSectionSettings,
   updateSectionSpotlightDeck,
   updateStudentBadgeCode,
+  updateStudentProfile,
   updateWorkspaceSettings,
   type LegacyOrCloudBackupSection,
+  type StudentProfileInput,
 } from './lib/classroomService';
 import {
   clearGroupRoles,
@@ -101,6 +104,8 @@ import {
   ReferralEmailModal,
   type ReferralModalInitialContext,
 } from './components/ReferralEmailModal';
+import { StudentInfoModal } from './components/StudentInfoModal';
+import { StudentInfoUploadModal } from './components/StudentInfoUploadModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
   ClearHistoryModal,
@@ -171,6 +176,8 @@ export default function App() {
   } | null>(null);
   const [spotlightWinner, setSpotlightWinner] = useState<SpotlightWinnerInfo | null>(null);
   const [historyTarget, setHistoryTarget] = useState<StudentHistoryTarget | null>(null);
+  const [infoModalStudentId, setInfoModalStudentId] = useState<string | null>(null);
+  const [reportUploadOpen, setReportUploadOpen] = useState(false);
   const [referralModalOpen, setReferralModalOpen] = useState(false);
   const [referralModalContext, setReferralModalContext] = useState<ReferralModalInitialContext | null>(null);
 
@@ -549,6 +556,8 @@ export default function App() {
       clearHistoryOpen ||
       Boolean(editingLog) ||
       Boolean(historyTarget) ||
+      Boolean(infoModalStudentId) ||
+      reportUploadOpen ||
       Boolean(quickMoveTarget) ||
       projectorRulesOpen ||
       passBoardModalOpen ||
@@ -643,6 +652,8 @@ export default function App() {
     clearHistoryOpen,
     editingLog,
     historyTarget,
+    infoModalStudentId,
+    reportUploadOpen,
     quickMoveTarget,
     projectorRulesOpen,
     passBoardModalOpen,
@@ -1168,6 +1179,41 @@ export default function App() {
     });
   };
 
+  const handleSaveStudentProfile = async (
+    studentId: string,
+    profile: StudentProfileInput & { name: string; badgeCode: string }
+  ) => {
+    if (!activeSection) return;
+    await withSync(async () => {
+      await updateStudentProfile(activeSection.id, studentId, profile, teacherEmail);
+      showToast(`Saved student info for ${profile.name}`);
+    });
+  };
+
+  const handleApplyReportUpload = async ({
+    updates,
+    newStudents,
+  }: {
+    updates: Array<{ studentId: string; profile: StudentProfileInput }>;
+    newStudents: Array<{ name: string } & StudentProfileInput>;
+  }) => {
+    if (!activeSection) return;
+    await withSync(async () => {
+      let updatedCount = 0;
+      let addedCount = 0;
+      if (updates.length > 0) {
+        updatedCount = await batchApplyStudentProfiles(activeSection.id, updates, teacherEmail);
+      }
+      if (newStudents.length > 0) {
+        addedCount = await bulkAddStudents(activeSection.id, newStudents, teacherEmail);
+      }
+      const parts: string[] = [];
+      if (updatedCount > 0) parts.push(`updated ${updatedCount} student${updatedCount === 1 ? '' : 's'}`);
+      if (addedCount > 0) parts.push(`added ${addedCount} new student${addedCount === 1 ? '' : 's'}`);
+      showToast(parts.length > 0 ? `Synced report: ${parts.join(' & ')}` : 'No changes applied');
+    });
+  };
+
   const handleDeleteStudent = async (studentId: string) => {
     if (!activeSection) return;
     const target = students.find((s) => s.id === studentId);
@@ -1190,6 +1236,9 @@ export default function App() {
       }
       if (historyTarget?.id === studentId) {
         setHistoryTarget(null);
+      }
+      if (infoModalStudentId === studentId) {
+        setInfoModalStudentId(null);
       }
       showToast(`Removed ${target?.name || 'Student'}`);
     });
@@ -1670,6 +1719,10 @@ export default function App() {
               name: st.name,
               present: st.present,
               badgeCode: st.badgeCode || '',
+              stateId: st.stateId || '',
+              gender: st.gender || '',
+              pronouns: st.pronouns || '',
+              guardians: st.guardians || [],
               passesUsed: st.passesUsed,
               outTimestamp: st.outTimestamp || null,
             };
@@ -1856,6 +1909,8 @@ export default function App() {
             onMarkAllAttendance={handleMarkAllAttendance}
             onDeleteStudent={handleDeleteStudent}
             onOpenStudentHistory={openStudentDocHistory}
+            onOpenStudentInfo={(st) => setInfoModalStudentId(st.id)}
+            onOpenReportUpload={() => setReportUploadOpen(true)}
             onOpenReferralEmail={(st) =>
               openReferralModal(
                 st
@@ -2214,6 +2269,40 @@ export default function App() {
           });
         }}
         onClose={() => setHistoryTarget(null)}
+      />
+
+      <StudentInfoModal
+        student={
+          infoModalStudentId
+            ? students.find((s) => s.id === infoModalStudentId) || null
+            : null
+        }
+        sectionName={activeSection?.name}
+        onSaveProfile={handleSaveStudentProfile}
+        onCopied={(msg) => showToast(msg)}
+        onOpenReferralEmail={(st) =>
+          openReferralModal({
+            studentId: st.id,
+            studentName: st.name,
+            defaultInfractions:
+              st.attendanceStatus === 'tardy'
+                ? ['tardy']
+                : st.attendanceStatus === 'absent' || !st.present
+                ? ['cutting']
+                : st.passesUsed >= appSettings.maxQuarterPasses
+                ? ['bathroom']
+                : ['tardy'],
+          })
+        }
+        onClose={() => setInfoModalStudentId(null)}
+      />
+
+      <StudentInfoUploadModal
+        open={reportUploadOpen}
+        section={activeSection}
+        students={students}
+        onApplyReport={handleApplyReportUpload}
+        onClose={() => setReportUploadOpen(false)}
       />
 
       <ReferralEmailModal

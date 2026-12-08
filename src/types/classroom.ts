@@ -12,6 +12,12 @@ export const LIMITS = {
   STUDENT_NAME_MAX: 100,
   GROUP_NAME_MAX: 60,
   BADGE_CODE_MAX: 32,
+  STATE_ID_MAX: 32,
+  GENDER_MAX: 24,
+  PRONOUNS_MAX: 40,
+  MAX_GUARDIANS: 6,
+  GUARDIAN_NAME_MAX: 100,
+  GUARDIAN_PHONE_MAX: 160,
   EMAIL_MAX: 256,
   MAX_GROUPS: 8,
   MAX_GROUP_STUDENTS: 100,
@@ -337,6 +343,12 @@ export interface GroupEntry {
   points?: number;
 }
 
+export interface GuardianContact {
+  name: string;
+  email?: string;
+  phone?: string;
+}
+
 export interface StudentDoc {
   id: string;
   workspaceId: string;
@@ -345,6 +357,10 @@ export interface StudentDoc {
   present: boolean;
   attendanceStatus?: AttendanceStatus;
   badgeCode?: string;
+  stateId?: string;
+  gender?: string;
+  pronouns?: string;
+  guardians?: GuardianContact[];
   activeDestination?: PassDestination | '';
   passesUsed: number;
   outTimestamp: number;
