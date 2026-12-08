@@ -101,9 +101,9 @@ import {
   type StudentHistoryTarget,
 } from './components/StudentHistoryModal';
 import {
-  ReferralEmailModal,
-  type ReferralModalInitialContext,
-} from './components/ReferralEmailModal';
+  ReferralsTab,
+  type ReferralTabInitialContext,
+} from './components/ReferralsTab';
 import { StudentInfoModal } from './components/StudentInfoModal';
 import { StudentInfoUploadModal } from './components/StudentInfoUploadModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -144,7 +144,8 @@ export default function App() {
       saved === 'roster' ||
       saved === 'settings' ||
       saved === 'passes' ||
-      saved === 'history'
+      saved === 'history' ||
+      saved === 'referrals'
     ) {
       return saved;
     }
@@ -178,8 +179,9 @@ export default function App() {
   const [historyTarget, setHistoryTarget] = useState<StudentHistoryTarget | null>(null);
   const [infoModalStudentId, setInfoModalStudentId] = useState<string | null>(null);
   const [reportUploadOpen, setReportUploadOpen] = useState(false);
-  const [referralModalOpen, setReferralModalOpen] = useState(false);
-  const [referralModalContext, setReferralModalContext] = useState<ReferralModalInitialContext | null>(null);
+  const [referralTabContext, setReferralTabContext] =
+    useState<ReferralTabInitialContext | null>(null);
+  const referralReqCounterRef = useRef(0);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const alertedOverdueKeysRef = useRef<Set<string>>(new Set());
@@ -561,8 +563,7 @@ export default function App() {
       Boolean(quickMoveTarget) ||
       projectorRulesOpen ||
       passBoardModalOpen ||
-      fullScreenPassOpen ||
-      referralModalOpen;
+      fullScreenPassOpen;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -658,7 +659,6 @@ export default function App() {
     projectorRulesOpen,
     passBoardModalOpen,
     fullScreenPassOpen,
-    referralModalOpen,
     timerPopoutOpen,
   ]);
 
@@ -767,9 +767,13 @@ export default function App() {
     });
   };
 
-  const openReferralModal = (ctx?: ReferralModalInitialContext) => {
-    setReferralModalContext(ctx || null);
-    setReferralModalOpen(true);
+  const openReferralModal = (ctx?: Omit<ReferralTabInitialContext, 'requestKey'>) => {
+    referralReqCounterRef.current += 1;
+    setReferralTabContext({
+      ...(ctx || {}),
+      requestKey: referralReqCounterRef.current,
+    });
+    handleTabChange('referrals');
   };
 
   // Handlers
@@ -2012,6 +2016,19 @@ export default function App() {
             }
           />
         )}
+
+        {activeTab === 'referrals' && (
+          <ReferralsTab
+            initialContext={referralTabContext}
+            section={activeSection}
+            students={students}
+            passLogs={passLogs}
+            maxPasses={appSettings.maxQuarterPasses}
+            teacherEmail={teacherEmail}
+            onOpenStudentInfo={(st) => setInfoModalStudentId(st.id)}
+            onCopied={(msg) => showToast(msg)}
+          />
+        )}
       </main>
 
       {/* Projector View Overlay */}
@@ -2303,18 +2320,6 @@ export default function App() {
         students={students}
         onApplyReport={handleApplyReportUpload}
         onClose={() => setReportUploadOpen(false)}
-      />
-
-      <ReferralEmailModal
-        open={referralModalOpen}
-        initialContext={referralModalContext}
-        section={activeSection}
-        students={students}
-        passLogs={passLogs}
-        maxPasses={appSettings.maxQuarterPasses}
-        teacherEmail={teacherEmail}
-        onCopied={(msg) => showToast(msg)}
-        onClose={() => setReferralModalOpen(false)}
       />
 
       <SettingsModal

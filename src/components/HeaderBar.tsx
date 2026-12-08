@@ -60,6 +60,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     { id: 'settings', label: 'Group Rules & Sections', emoji: '🧩' },
     { id: 'passes', label: 'Hall Passes', emoji: '🚽' },
     { id: 'history', label: 'Pass History', emoji: '📜' },
+    { id: 'referrals', label: 'Referrals & Emails', emoji: '📝' },
   ];
 
   return (

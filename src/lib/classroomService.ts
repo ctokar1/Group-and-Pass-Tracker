@@ -160,7 +160,7 @@ function clampPassCount(count: number, maxLimit: number = LIMITS.MAX_PASSES): nu
 }
 
 const VALID_THEMES: ThemeId[] = ['gold', 'sapphire', 'emerald', 'violet', 'crimson', 'tangerine'];
-const VALID_TABS: ActiveTab[] = ['groups', 'roster', 'settings', 'passes', 'history'];
+const VALID_TABS: ActiveTab[] = ['groups', 'roster', 'settings', 'passes', 'history', 'referrals'];
 const VALID_DESTINATIONS: PassDestination[] = [
   'Restroom',
   'Water',

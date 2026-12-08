@@ -53,6 +53,7 @@ const TAB_CHOICES: Array<{ value: ActiveTab; label: string }> = [
   { value: 'groups', label: '🎨 Color Groups' },
   { value: 'roster', label: '📋 Class Roster' },
   { value: 'history', label: '📜 Pass History' },
+  { value: 'referrals', label: '📝 Referrals & Emails' },
   { value: 'settings', label: '⚙️ Group Rules & Sections' },
 ];
 
