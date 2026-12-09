@@ -35,6 +35,7 @@ import {
 } from '../types/classroom';
 import { type DeadZoneStatus, formatCountdownMMSS } from '../lib/bellSchedule';
 import { formatDurationExact, PassHistoryTab } from './PassHistoryTab';
+import { PassTicketIcons } from './PassTicketIcons';
 import type { StudentHistoryTarget } from './StudentHistoryModal';
 
 interface HallPassesTabProps {
@@ -811,11 +812,15 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                       </button>
                     </div>
 
-                    {/* Controls: Pass Adjustment Steppers & Primary Action */}
+                    {/* Controls: Visual Pass Tickets, Steppers & Primary Action */}
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span>Adjust passes</span>
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <PassTicketIcons
+                          passesUsed={st.passesUsed}
+                          maxPasses={maxPasses}
+                          size="sm"
+                        />
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => onAdjustPassCount(st, 1)}

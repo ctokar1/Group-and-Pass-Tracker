@@ -9,6 +9,8 @@ import {
   ExternalLink,
   IdCard,
   Mail,
+  MessageSquare,
+  Phone,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -29,6 +31,7 @@ import {
 const STUDENT_COHORT_STORAGE_KEY = 'tiger_student_cohorts_v1';
 const SECTION_COHORT_STORAGE_KEY = 'tiger_section_cohorts_v1';
 const PARENT_EMAIL_STORAGE_KEY = 'tiger_parent_emails_v1';
+const PARENT_PHONE_STORAGE_KEY = 'tiger_parent_phones_v1';
 const TEACHER_SIGN_STORAGE_KEY = 'tiger_teacher_signature_v1';
 
 export interface ReferralTabInitialContext {
@@ -50,7 +53,15 @@ interface ReferralsTabProps {
   onCopied?: (msg: string) => void;
 }
 
-type RosterQuickFilter = 'all' | 'tardy' | 'absent' | 'max_passes' | 'has_email';
+type RosterQuickFilter = 'all' | 'tardy' | 'absent' | 'max_passes' | 'has_email' | 'has_phone';
+
+interface GuardianPhoneOption {
+  guardianName: string;
+  typeLabel: string;
+  display: string;
+  dialable: string;
+  isMobile: boolean;
+}
 
 function readStorageMap(key: string): Record<string, string> {
   try {
@@ -95,6 +106,88 @@ function getUniqueGuardianEmails(student?: StudentDoc): string[] {
     }
   }
   return result;
+}
+
+function mapPhoneTypeLabel(prefix: string): { label: string; isMobile: boolean } {
+  const clean = prefix.trim().toLowerCase();
+  if (!clean) return { label: '', isMobile: false };
+  if (clean === 'c' || clean === 'cell' || clean === 'm' || clean === 'mobile') {
+    return { label: 'Cell', isMobile: true };
+  }
+  if (clean === 'wk' || clean === 'work') return { label: 'Work', isMobile: false };
+  if (clean === 'h' || clean === 'home') return { label: 'Home', isMobile: false };
+  if (clean === 'oth' || clean === 'other') return { label: 'Other', isMobile: false };
+  if (clean === 'p' || clean === 'phone') return { label: 'Phone', isMobile: false };
+  return { label: prefix.trim(), isMobile: false };
+}
+
+function formatCleanPhoneNumber(rawPhone: string): { display: string; dialable: string } {
+  const stripped = rawPhone.trim();
+  const digitsOnly = stripped.replace(/\D/g, '');
+  if (digitsOnly.length === 10) {
+    return {
+      display: `(${digitsOnly.slice(0, 3)}) ${digitsOnly.slice(3, 6)}-${digitsOnly.slice(6)}`,
+      dialable: digitsOnly,
+    };
+  }
+  if (digitsOnly.length === 11 && digitsOnly.startsWith('1')) {
+    const ten = digitsOnly.slice(1);
+    return {
+      display: `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`,
+      dialable: `+1${ten}`,
+    };
+  }
+  return {
+    display: stripped,
+    dialable:
+      digitsOnly.length >= 7 ? (stripped.startsWith('+') ? `+${digitsOnly}` : digitsOnly) : '',
+  };
+}
+
+function formatE164PhoneNumber(rawPhone: string): string {
+  const digitsOnly = rawPhone.trim().replace(/\D/g, '');
+  if (digitsOnly.length === 10) return `+1${digitsOnly}`;
+  if (digitsOnly.length === 11 && digitsOnly.startsWith('1')) return `+${digitsOnly}`;
+  if (digitsOnly.length >= 7) return `+${digitsOnly}`;
+  return '';
+}
+
+function getUniqueGuardianPhones(student?: StudentDoc): GuardianPhoneOption[] {
+  if (!student?.guardians || student.guardians.length === 0) return [];
+  const seen = new Set<string>();
+  const results: GuardianPhoneOption[] = [];
+
+  for (const guardian of student.guardians) {
+    const rawField = (guardian.phone || '').trim();
+    if (!rawField) continue;
+
+    const segments = rawField
+      .split(/[\n;|·/]+|,\s*(?=(?:[A-Za-z]+\s*:|(?:\+?1[\s.\-]?)?(?:\(\d{3}\)|\d{3})))/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const seg of segments) {
+      const prefixMatch = /^([A-Za-z]+)\s*:\s*(.+)$/.exec(seg);
+      const { label, isMobile } = prefixMatch
+        ? mapPhoneTypeLabel(prefixMatch[1])
+        : { label: '', isMobile: false };
+      const rawNumber = prefixMatch ? prefixMatch[2].trim() : seg;
+      const { display, dialable } = formatCleanPhoneNumber(rawNumber);
+      if (!display) continue;
+      const dedupeKey = dialable.replace(/^\+1/, '') || display.toLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      results.push({
+        guardianName: guardian.name || 'Parent/Guardian',
+        typeLabel: label,
+        display,
+        dialable: dialable || display,
+        isMobile,
+      });
+    }
+  }
+
+  return results.sort((a, b) => Number(b.isMobile) - Number(a.isMobile));
 }
 
 function defaultResponsesForInfractions(infs: InfractionType[]): string[] {
@@ -151,7 +244,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
 
   const [showGuidelines, setShowGuidelines] = useState(false);
   const [showOptionalDetails, setShowOptionalDetails] = useState(false);
-  const [outputView, setOutputView] = useState<'both' | 'referral' | 'email'>('both');
+  const [outputView, setOutputView] = useState<'all' | 'referral' | 'email' | 'text'>('all');
 
   // Editable draft overrides
   const [titleDraft, setTitleDraft] = useState('');
@@ -162,9 +255,13 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   const [emailSubjectDirty, setEmailSubjectDirty] = useState(false);
   const [emailBodyDraft, setEmailBodyDraft] = useState('');
   const [emailBodyDirty, setEmailBodyDirty] = useState(false);
+  const [textDraft, setTextDraft] = useState('');
+  const [textDirty, setTextDirty] = useState(false);
 
   const [parentEmailTo, setParentEmailTo] = useState('');
   const [parentEmailDirty, setParentEmailDirty] = useState(false);
+  const [parentPhoneTo, setParentPhoneTo] = useState('');
+  const [parentPhoneDirty, setParentPhoneDirty] = useState(false);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -177,6 +274,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
     const studentCohorts = readStorageMap(STUDENT_COHORT_STORAGE_KEY);
     const sectionCohorts = readStorageMap(SECTION_COHORT_STORAGE_KEY);
     const parentEmails = readStorageMap(PARENT_EMAIL_STORAGE_KEY);
+    const parentPhones = readStorageMap(PARENT_PHONE_STORAGE_KEY);
 
     if (matchedStudent) {
       setSelectedStudentId(matchedStudent.id);
@@ -186,6 +284,11 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
       const fallbackEmail = parentEmails[matchedStudent.id] || '';
       setParentEmailTo(syncedList.length > 0 ? syncedList.join(', ') : fallbackEmail);
       setParentEmailDirty(false);
+
+      const syncedPhones = getUniqueGuardianPhones(matchedStudent);
+      const fallbackPhone = parentPhones[matchedStudent.id] || '';
+      setParentPhoneTo(syncedPhones.length > 0 ? syncedPhones[0].display : fallbackPhone);
+      setParentPhoneDirty(false);
 
       const rememberedCohort =
         studentCohorts[matchedStudent.id] ||
@@ -218,6 +321,8 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
       setManualStudentName(explicitCustomName || '');
       setParentEmailTo('');
       setParentEmailDirty(false);
+      setParentPhoneTo('');
+      setParentPhoneDirty(false);
 
       const rememberedCohort = (section?.id && sectionCohorts[section.id]) || '2030';
       setCohort(rememberedCohort);
@@ -233,6 +338,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
     setReferralDirty(false);
     setEmailSubjectDirty(false);
     setEmailBodyDirty(false);
+    setTextDirty(false);
     setMinutesLate('');
     setAdditionalContext('');
     setCustomIntervention('');
@@ -297,6 +403,12 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   );
   const syncedGuardianEmailJoined = syncedGuardianEmails.join(', ');
 
+  const syncedGuardianPhones = useMemo(
+    () => getUniqueGuardianPhones(activeStudent),
+    [activeStudent]
+  );
+  const primarySyncedPhone = syncedGuardianPhones[0]?.display || '';
+
   useEffect(() => {
     if (!activeStudent || parentEmailDirty) return;
     if (syncedGuardianEmailJoined) {
@@ -306,6 +418,16 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
       setParentEmailTo(parentEmails[activeStudent.id] || '');
     }
   }, [activeStudent, syncedGuardianEmailJoined, parentEmailDirty]);
+
+  useEffect(() => {
+    if (!activeStudent || parentPhoneDirty) return;
+    if (primarySyncedPhone) {
+      setParentPhoneTo(primarySyncedPhone);
+    } else {
+      const parentPhones = readStorageMap(PARENT_PHONE_STORAGE_KEY);
+      setParentPhoneTo(parentPhones[activeStudent.id] || '');
+    }
+  }, [activeStudent, primarySyncedPhone, parentPhoneDirty]);
 
   const filteredQuickStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -317,6 +439,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
       }
       if (quickFilter === 'max_passes') return st.passesUsed >= maxPasses;
       if (quickFilter === 'has_email') return getUniqueGuardianEmails(st).length > 0;
+      if (quickFilter === 'has_phone') return getUniqueGuardianPhones(st).length > 0;
       return true;
     });
   }, [sortedStudents, studentSearch, quickFilter, maxPasses]);
@@ -328,6 +451,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
       absent: sortedStudents.filter((s) => s.attendanceStatus === 'absent' || !s.present).length,
       max_passes: sortedStudents.filter((s) => s.passesUsed >= maxPasses).length,
       has_email: sortedStudents.filter((s) => getUniqueGuardianEmails(s).length > 0).length,
+      has_phone: sortedStudents.filter((s) => getUniqueGuardianPhones(s).length > 0).length,
     }),
     [sortedStudents, maxPasses]
   );
@@ -398,6 +522,10 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
     if (!emailBodyDirty) setEmailBodyDraft(generated.emailBody);
   }, [generated.emailBody, emailBodyDirty]);
 
+  useEffect(() => {
+    if (!textDirty) setTextDraft(generated.textMessage);
+  }, [generated.textMessage, textDirty]);
+
   const toggleInfraction = (id: InfractionType) => {
     setInfractions((prev) => {
       if (prev.includes(id)) {
@@ -443,6 +571,14 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
     }
   };
 
+  const handleParentPhoneToChange = (nextPhone: string, markDirty = true) => {
+    setParentPhoneDirty(markDirty);
+    setParentPhoneTo(nextPhone);
+    if (activeStudent) {
+      writeStorageValue(PARENT_PHONE_STORAGE_KEY, activeStudent.id, nextPhone);
+    }
+  };
+
   const handleTeacherSignChange = (nextSign: string) => {
     setTeacherSignature(nextSign);
     try {
@@ -477,6 +613,32 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   const effectiveRecipientEmail =
     parentEmailTo.trim() || syncedGuardianEmailJoined;
 
+  const effectiveRecipientPhone =
+    parentPhoneTo.trim() || primarySyncedPhone;
+  const smsRecipientDigits = formatCleanPhoneNumber(effectiveRecipientPhone).dialable;
+  const smsHref = `sms:${encodeURIComponent(smsRecipientDigits)}?body=${encodeURIComponent(
+    textDraft
+  )}`;
+
+  const googleVoiceE164 = formatE164PhoneNumber(effectiveRecipientPhone);
+  const googleVoiceMessagesParams = new URLSearchParams();
+  if (teacherEmail.trim()) {
+    googleVoiceMessagesParams.set('authuser', teacherEmail.trim());
+  }
+  const googleVoiceQuery = googleVoiceMessagesParams.toString();
+  const googleVoiceHref = `https://voice.google.com/messages${
+    googleVoiceQuery ? `?${googleVoiceQuery}` : ''
+  }`;
+
+  const googleVoiceThreadParams = new URLSearchParams();
+  if (googleVoiceE164) {
+    googleVoiceThreadParams.set('itemId', `t.${googleVoiceE164}`);
+  }
+  if (teacherEmail.trim()) {
+    googleVoiceThreadParams.set('authuser', teacherEmail.trim());
+  }
+  const googleVoiceThreadHref = `https://voice.google.com/messages?${googleVoiceThreadParams.toString()}`;
+
   const mailtoHref = `mailto:${encodeURIComponent(
     effectiveRecipientEmail
   )}?subject=${encodeURIComponent(
@@ -504,7 +666,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="font-bold text-xl text-white tracking-tight">
-              Referrals &amp; Parent Emails
+              Referrals, Emails &amp; Text Messages
             </h2>
             <p className="text-sm text-slate-400 mt-1 tabular-nums">
               {section?.name || 'Class Period'} ·{' '}
@@ -579,6 +741,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                 { id: 'absent', label: `Absent (${filterCounts.absent})` },
                 { id: 'max_passes', label: `Max Passes (${filterCounts.max_passes})` },
                 { id: 'has_email', label: `Has Email (${filterCounts.has_email})` },
+                { id: 'has_phone', label: `Has Phone (${filterCounts.has_phone})` },
               ] as Array<{ id: RosterQuickFilter; label: string }>
             ).map((tab) => (
               <button
@@ -631,14 +794,23 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                   className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
                 >
                   {filteredQuickStudents.map((st) => {
-                    const emailCount = getUniqueGuardianEmails(st).length;
+                    const hasEmail = getUniqueGuardianEmails(st).length > 0;
+                    const hasPhone = getUniqueGuardianPhones(st).length > 0;
+                    const contactSummary =
+                      hasEmail && hasPhone
+                        ? ' · Email & Phone'
+                        : hasEmail
+                        ? ' · Email'
+                        : hasPhone
+                        ? ' · Phone'
+                        : '';
                     return (
                       <option key={st.id} value={st.id}>
                         {st.name}
                         {st.attendanceStatus === 'tardy' ? ' (Tardy)' : ''}
                         {st.attendanceStatus === 'absent' || !st.present ? ' (Absent)' : ''}
                         {st.passesUsed > 0 ? ` · ${st.passesUsed}/${maxPasses} passes` : ''}
-                        {emailCount > 0 ? ' · Email on file' : ''}
+                        {contactSummary}
                       </option>
                     );
                   })}
@@ -1026,15 +1198,15 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
             <div
               role="tablist"
               aria-label="Output view"
-              className="inline-flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl"
+              className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl"
             >
               <button
                 type="button"
                 role="tab"
-                aria-selected={outputView === 'both'}
-                onClick={() => setOutputView('both')}
+                aria-selected={outputView === 'all'}
+                onClick={() => setOutputView('all')}
                 className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  outputView === 'both'
+                  outputView === 'all'
                     ? 'bg-amber-400 text-black font-bold'
                     : 'text-slate-300 hover:text-white'
                 }`}
@@ -1067,6 +1239,19 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
               >
                 Parent Email
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={outputView === 'text'}
+                onClick={() => setOutputView('text')}
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  outputView === 'text'
+                    ? 'bg-amber-400 text-black font-bold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Text Message
+              </button>
             </div>
 
             <span className="text-xs sm:text-sm text-slate-400">
@@ -1075,7 +1260,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
           </div>
 
           {/* 1. Admin Referral Output */}
-          {(outputView === 'both' || outputView === 'referral') && (
+          {(outputView === 'all' || outputView === 'referral') && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="font-bold text-lg text-white">
@@ -1185,7 +1370,7 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
           )}
 
           {/* 2. Parent/Guardian Email Output */}
-          {(outputView === 'both' || outputView === 'email') && (
+          {(outputView === 'all' || outputView === 'email') && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="font-bold text-lg text-white">
@@ -1395,6 +1580,234 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
                   onChange={(e) => {
                     setEmailBodyDirty(true);
                     setEmailBodyDraft(e.target.value);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400 font-sans"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 3. Parent/Guardian Text Message Output */}
+          {(outputView === 'all' || outputView === 'text') && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-bold text-lg text-white">
+                  Parent/Guardian Text Message
+                </h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  {textDirty && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTextDirty(false);
+                        setTextDraft(generated.textMessage);
+                      }}
+                      className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset
+                    </button>
+                  )}
+                  <a
+                    href={googleVoiceHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      void handleCopy(
+                        'textMessage',
+                        textDraft,
+                        `Copied text message — paste into Google Voice${
+                          effectiveRecipientPhone ? ` for ${effectiveRecipientPhone}` : ''
+                        }`
+                      )
+                    }
+                    className="min-h-[40px] px-4 bg-sky-400 hover:bg-sky-300 text-black font-bold text-sm rounded-xl flex items-center gap-2 whitespace-nowrap transition-colors"
+                    title="Copy text message and open Google Voice Messages"
+                  >
+                    <ExternalLink className="w-4 h-4 shrink-0" />
+                    Open in Google Voice
+                  </a>
+                  <a
+                    href={smsHref}
+                    className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    title="Open in your device's messaging app"
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0 text-sky-400" />
+                    Messages App
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy(
+                        'textMessage',
+                        textDraft,
+                        `Copied Parent/Guardian text message for ${resolvedStudentName}`
+                      )
+                    }
+                    className="min-h-[40px] px-3.5 bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    {copiedKey === 'textMessage' ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        Copied Text
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardCopy className="w-4 h-4 shrink-0" />
+                        Copy Text
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="ref-text-phone"
+                    className="text-xs font-semibold text-slate-300"
+                  >
+                    Guardian Phone Number
+                  </label>
+                  <div className="flex items-center gap-2 text-xs">
+                    {syncedGuardianPhones.length > 0 ? (
+                      <>
+                        <span className="text-sky-400 font-medium">
+                          Synced from Student Info
+                        </span>
+                        {parentPhoneTo.trim() !== primarySyncedPhone && (
+                          <button
+                            type="button"
+                            onClick={() => handleParentPhoneToChange(primarySyncedPhone, false)}
+                            className="text-amber-300 hover:text-amber-200 font-semibold underline cursor-pointer"
+                          >
+                            Use Primary Number
+                          </button>
+                        )}
+                      </>
+                    ) : activeStudent && onOpenStudentInfo ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudentInfo(activeStudent)}
+                        className="text-amber-300 hover:text-amber-200 font-semibold underline cursor-pointer"
+                      >
+                        Add guardian phone in Student Info
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="ref-text-phone"
+                      type="tel"
+                      value={parentPhoneTo}
+                      onChange={(e) => handleParentPhoneToChange(e.target.value, true)}
+                      placeholder="(216) 555-0199"
+                      className="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-sm font-mono-tabular font-semibold text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!effectiveRecipientPhone}
+                    onClick={() =>
+                      void handleCopy(
+                        'textPhone',
+                        effectiveRecipientPhone,
+                        `Copied phone number ${effectiveRecipientPhone}`
+                      )
+                    }
+                    className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-100 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {copiedKey === 'textPhone' ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-400" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardCopy className="w-4 h-4" />
+                        <span>Copy #</span>
+                      </>
+                    )}
+                  </button>
+                  {googleVoiceE164 && (
+                    <a
+                      href={googleVoiceThreadHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        void handleCopy(
+                          'textMessage',
+                          textDraft,
+                          `Copied text message — opening Google Voice thread for ${effectiveRecipientPhone}`
+                        )
+                      }
+                      className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                      title="Jump directly to an existing Google Voice conversation for this phone number and copy your message"
+                    >
+                      <ExternalLink className="w-4 h-4 shrink-0" />
+                      <span>Voice Thread</span>
+                    </a>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-400">
+                  Clicking Open in Google Voice copies your message to paste. Use Voice Thread if
+                  you have messaged this number before, or Copy # for a new conversation.
+                </p>
+
+                {syncedGuardianPhones.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                    <span className="text-slate-400">Saved numbers:</span>
+                    {syncedGuardianPhones.map((item, idx) => {
+                      const isActive = parentPhoneTo.trim() === item.display;
+                      return (
+                        <button
+                          key={`${item.dialable}_${idx}`}
+                          type="button"
+                          onClick={() =>
+                            handleParentPhoneToChange(
+                              item.display,
+                              item.display !== primarySyncedPhone
+                            )
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg border text-left transition-colors font-mono-tabular cursor-pointer ${
+                            isActive
+                              ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
+                              : 'bg-slate-950 hover:bg-slate-800 border-slate-800 text-slate-300'
+                          }`}
+                        >
+                          <span className="font-sans">{item.guardianName}</span>
+                          {item.typeLabel ? ` (${item.typeLabel})` : ''}: {item.display}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="ref-text-body"
+                    className="text-xs font-semibold text-slate-300 block"
+                  >
+                    Text Message Body
+                  </label>
+                  <span className="text-xs font-mono-tabular text-slate-400">
+                    {textDraft.length} chars
+                  </span>
+                </div>
+                <textarea
+                  id="ref-text-body"
+                  rows={outputView === 'text' ? 10 : 5}
+                  value={textDraft}
+                  onChange={(e) => {
+                    setTextDirty(true);
+                    setTextDraft(e.target.value);
                   }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400 font-sans"
                 />

@@ -29,6 +29,7 @@ import {
 } from '../types/classroom';
 import { type DeadZoneStatus, formatCountdownMMSS } from '../lib/bellSchedule';
 import { formatDurationExact } from './StudentHistoryModal';
+import { PassTicketIcons } from './PassTicketIcons';
 
 interface PassMonitorBoardProps {
   section: ClassSectionDoc | undefined;
@@ -495,13 +496,16 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                         {st.activeDestination || 'Restroom'}
                       </span>
                     </div>
-                    <div
-                      className={`text-xs font-extrabold font-mono-tabular flex items-center gap-1.5 ${
-                        critical ? 'text-rose-300' : 'text-amber-300'
-                      }`}
-                    >
-                      {critical ? <AlertTriangle className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                      Out for {formatDurationExact(elapsedSec)}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`text-xs font-extrabold font-mono-tabular flex items-center gap-1.5 ${
+                          critical ? 'text-rose-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {critical ? <AlertTriangle className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                        Out for {formatDurationExact(elapsedSec)}
+                      </span>
+                      <PassTicketIcons passesUsed={st.passesUsed} maxPasses={maxPasses} size="xs" />
                     </div>
                   </div>
 
@@ -654,6 +658,12 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                     <span className="font-extrabold text-sm truncate block w-full">
                       {st.name}
                     </span>
+                    <PassTicketIcons
+                      passesUsed={st.passesUsed}
+                      maxPasses={maxPasses}
+                      size="xs"
+                      onLightSurface={isOut}
+                    />
                     <div className="flex items-center justify-between text-[11px] font-mono-tabular w-full">
                       <span>
                         {isOut
@@ -767,14 +777,21 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                         >
                           #{idx + 1}
                         </span>
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-0.5">
                           <span className="font-extrabold text-sm text-white block truncate">
                             {st.name}
                           </span>
-                          <span className="text-[11px] text-slate-400 font-mono-tabular">
-                            {isNext ? 'Up Next · ' : ''}
-                            {Math.max(0, maxPasses - st.passesUsed)}/{maxPasses} passes left
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <PassTicketIcons
+                              passesUsed={st.passesUsed}
+                              maxPasses={maxPasses}
+                              size="xs"
+                            />
+                            <span className="text-[11px] text-slate-400 font-mono-tabular">
+                              {isNext ? 'Up Next · ' : ''}
+                              {Math.max(0, maxPasses - st.passesUsed)}/{maxPasses} left
+                            </span>
+                          </div>
                         </div>
                       </div>
 

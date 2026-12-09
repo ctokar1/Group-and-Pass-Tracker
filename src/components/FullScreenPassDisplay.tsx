@@ -28,6 +28,7 @@ import {
 } from '../types/classroom';
 import { type DeadZoneStatus, formatCountdownMMSS } from '../lib/bellSchedule';
 import { formatDurationExact } from './PassHistoryTab';
+import { PassTicketIcons } from './PassTicketIcons';
 
 interface FullScreenPassDisplayProps {
   open: boolean;
@@ -588,6 +589,16 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                         >
                           {st.name}
                         </div>
+                        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                          <PassTicketIcons
+                            passesUsed={st.passesUsed}
+                            maxPasses={maxPasses}
+                            size="md"
+                          />
+                          <span className="text-sm font-mono-tabular font-semibold text-slate-400">
+                            {Math.max(0, maxPasses - st.passesUsed)} of {maxPasses} left
+                          </span>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-3.5 shrink-0">
@@ -750,13 +761,30 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
             </div>
 
             {queuedStudents.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4">
-                <div className="text-xl sm:text-2xl font-bold text-slate-300">
-                  No one is waiting in line right now
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 gap-3">
+                <div>
+                  <div className="text-xl sm:text-2xl font-bold text-slate-300">
+                    No one is waiting in line right now
+                  </div>
+                  <p className="text-sm text-slate-400 mt-1.5">
+                    Choose a pass purpose above, then select Send Out or Join Line.
+                  </p>
                 </div>
-                <p className="text-sm text-slate-400 mt-1.5">
-                  Choose a pass purpose above, then select Send Out or Join Line.
-                </p>
+                {(queueSearch.trim() || queuePickerId) && activePickerStudent && (
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <span className="text-sm font-bold text-white">
+                      {activePickerStudent.name}
+                    </span>
+                    <PassTicketIcons
+                      passesUsed={activePickerStudent.passesUsed}
+                      maxPasses={maxPasses}
+                      size="md"
+                    />
+                    <span className="text-sm font-mono-tabular font-semibold text-slate-400">
+                      {Math.max(0, maxPasses - activePickerStudent.passesUsed)}/{maxPasses} left
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
@@ -773,6 +801,16 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                         </div>
                         <div className="text-2xl sm:text-3xl font-bold text-white truncate">
                           {queuedStudents[0].name}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5 mt-1">
+                          <PassTicketIcons
+                            passesUsed={queuedStudents[0].passesUsed}
+                            maxPasses={maxPasses}
+                            size="sm"
+                          />
+                          <span className="text-xs sm:text-sm font-mono-tabular font-semibold text-slate-400">
+                            {Math.max(0, maxPasses - queuedStudents[0].passesUsed)}/{maxPasses} left
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -819,9 +857,21 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                             <span className="w-10 h-10 rounded-xl bg-slate-800 text-slate-200 font-bold text-base font-mono-tabular flex items-center justify-center shrink-0">
                               #{pos}
                             </span>
-                            <span className="text-lg font-bold text-white truncate">
-                              {st.name}
-                            </span>
+                            <div className="min-w-0">
+                              <span className="text-lg font-bold text-white truncate block">
+                                {st.name}
+                              </span>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <PassTicketIcons
+                                  passesUsed={st.passesUsed}
+                                  maxPasses={maxPasses}
+                                  size="xs"
+                                />
+                                <span className="text-xs font-mono-tabular text-slate-400">
+                                  {Math.max(0, maxPasses - st.passesUsed)}/{maxPasses}
+                                </span>
+                              </div>
+                            </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button

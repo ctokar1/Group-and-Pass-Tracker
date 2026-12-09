@@ -260,6 +260,7 @@ export interface GeneratedReferralAndEmail {
   referralBody: string;
   emailSubject: string;
   emailBody: string;
+  textMessage: string;
 }
 
 function formatReadableDate(yyyyMmDd: string): string {
@@ -460,10 +461,46 @@ export function generateReferralAndEmail(
     teacherSign,
   ];
 
+  // Parent/Guardian Text Message (concise SMS format, generic Parent/Guardian greeting, gender-neutral pronouns)
+  const smsClauses: string[] = [];
+  if (hasTardy) {
+    smsClauses.push(minsLate ? `arrived ~${minsLate} min late` : 'arrived tardy');
+  }
+  if (hasCutting) {
+    smsClauses.push('did not report to class (unexcused)');
+  }
+  if (hasBathroom) {
+    const stats = input.passStats;
+    if (input.includePassStats && stats) {
+      smsClauses.push(
+        `requested frequent restroom passes (${stats.passesUsed} of ${stats.maxPasses} quarter passes used)`
+      );
+    } else {
+      smsClauses.push('requested frequent/extended restroom passes');
+    }
+  }
+
+  const smsHomeAsks: string[] = [];
+  if (hasTardy) smsHomeAsks.push('arriving before the bell');
+  if (hasCutting) smsHomeAsks.push('attending every scheduled class');
+  if (hasBathroom) {
+    smsHomeAsks.push('using passing periods when possible or sharing any health needs');
+  }
+
+  const textMessage = [
+    `Hello Parent/Guardian, this is ${teacherSign} from ${safeSection}.`,
+    `On ${readableDate}, ${safeName} ${joinListNatural(smsClauses)}, marking their ${ord} occurrence.`,
+    `I checked in with ${firstName} in class about expectations—please reinforce ${joinListNatural(
+      smsHomeAsks
+    )} at home.`,
+    'Please reply if there are any questions or updates we should know.',
+  ].join(' ');
+
   return {
     referralTitle,
     referralBody: referralBodyLines.join('\n'),
     emailSubject,
     emailBody: emailBodyLines.join('\n'),
+    textMessage,
   };
 }
