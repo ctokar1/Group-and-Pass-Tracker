@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Cloud,
-  ExternalLink,
   Keyboard,
   LogOut,
   Monitor,
@@ -134,6 +133,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={onOpenEditSections}
+                className="w-10 h-10 bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-amber-300 rounded-xl border border-slate-700/80 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                title="Manage class periods (reorder, rename, or delete)"
+                aria-label="Manage class periods"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
@@ -147,17 +155,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <Monitor className="w-4 h-4" />
               <span>Projector View</span>
             </button>
-
-            <a
-              href={presentationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[42px] px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-sm rounded-xl border border-slate-700 flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-              title="Open full-screen Smartboard Presentation in a new tab or window"
-            >
-              <ExternalLink className="w-4 h-4 shrink-0" />
-              <span className="hidden md:inline">Smartboard Tab</span>
-            </a>
 
             <button
               type="button"
@@ -269,7 +266,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-slate-800 text-left text-sm font-semibold text-slate-100 flex items-center gap-3 cursor-pointer transition-colors"
                   >
                     <Pencil className="w-4 h-4 text-slate-300 shrink-0" />
-                    <span>Rename Class Periods</span>
+                    <span>Manage Class Periods</span>
                   </button>
 
                   <button

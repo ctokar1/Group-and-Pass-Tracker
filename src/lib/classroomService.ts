@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -392,6 +393,73 @@ function isPresetSkipped(preset: PresetClassSeed): boolean {
   );
 }
 
+const KNOWN_SECTIONS_STORAGE_KEY = 'tiger_known_sections_v1';
+
+interface KnownSectionHint {
+  id: string;
+  name: string;
+  order: number;
+}
+
+function readKnownSectionHints(): KnownSectionHint[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(KNOWN_SECTIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is KnownSectionHint =>
+          Boolean(item) &&
+          typeof item.id === 'string' &&
+          typeof item.name === 'string' &&
+          typeof item.order === 'number'
+      )
+      .slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+
+function writeKnownSectionHints(sections: Array<{ id: string; name: string; order: number }>): void {
+  if (typeof window === 'undefined' || sections.length === 0) return;
+  try {
+    const existing = readKnownSectionHints();
+    const merged = new Map<string, KnownSectionHint>();
+    existing.forEach((h) => merged.set(h.id, h));
+    sections.forEach((sec) => {
+      if (sec.id && sec.name) {
+        merged.set(sec.id, {
+          id: sec.id,
+          name: sec.name,
+          order: Number.isFinite(sec.order) ? sec.order : 0,
+        });
+      }
+    });
+    window.localStorage.setItem(
+      KNOWN_SECTIONS_STORAGE_KEY,
+      JSON.stringify(Array.from(merged.values()).slice(0, 30))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function removeKnownSectionHint(sectionId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const existing = readKnownSectionHints();
+    if (existing.length === 0) return;
+    window.localStorage.setItem(
+      KNOWN_SECTIONS_STORAGE_KEY,
+      JSON.stringify(existing.filter((h) => h.id !== sectionId))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const VALID_SECTION_KEYS = new Set([
   'id',
   'workspaceId',
@@ -728,21 +796,18 @@ async function healSectionDocument(
   sectionId: string,
   fallbackOrder: number,
   email: string,
-  patch?: Record<string, unknown>
+  patch?: Record<string, unknown>,
+  docExists: boolean = true
 ): Promise<void> {
   const mergedRaw = patch ? { ...raw, ...patch } : raw;
-  const cleanDoc = buildCleanSectionPayload(mergedRaw, sectionId, fallbackOrder, email, false);
-  try {
-    await setDoc(sectionRef, cleanDoc);
-  } catch {
-    const freshDoc = buildCleanSectionPayload(mergedRaw, sectionId, fallbackOrder, email, true);
-    try {
-      await deleteDoc(sectionRef);
-    } catch {
-      // ignore if doc already missing
-    }
-    await setDoc(sectionRef, freshDoc);
-  }
+  const cleanDoc = buildCleanSectionPayload(
+    mergedRaw,
+    sectionId,
+    fallbackOrder,
+    email,
+    !docExists
+  );
+  await setDoc(sectionRef, cleanDoc);
 }
 
 export function sanitizeGuardians(raw: unknown): GuardianContact[] {
@@ -858,21 +923,18 @@ async function healStudentDocument(
   sectionId: string,
   studentId: string,
   email: string,
-  patch?: Record<string, unknown>
+  patch?: Record<string, unknown>,
+  docExists: boolean = true
 ): Promise<void> {
   const mergedRaw = patch ? { ...raw, ...patch } : raw;
-  const cleanDoc = buildCleanStudentPayload(mergedRaw, sectionId, studentId, email, false);
-  try {
-    await setDoc(studentRef, cleanDoc);
-  } catch {
-    const freshDoc = buildCleanStudentPayload(mergedRaw, sectionId, studentId, email, true);
-    try {
-      await deleteDoc(studentRef);
-    } catch {
-      // ignore if doc already missing
-    }
-    await setDoc(studentRef, freshDoc);
-  }
+  const cleanDoc = buildCleanStudentPayload(
+    mergedRaw,
+    sectionId,
+    studentId,
+    email,
+    !docExists
+  );
+  await setDoc(studentRef, cleanDoc);
 }
 
 async function updateStudentWithAutoHeal(
@@ -894,7 +956,15 @@ async function updateStudentWithAutoHeal(
     try {
       const existingSnap = await getDoc(studentRef);
       const raw = existingSnap.exists() ? (existingSnap.data() as Record<string, unknown>) : {};
-      await healStudentDocument(studentRef, raw, sectionId, studentId, email, fullPatch);
+      await healStudentDocument(
+        studentRef,
+        raw,
+        sectionId,
+        studentId,
+        email,
+        fullPatch,
+        existingSnap.exists()
+      );
       return;
     } catch {
       // fall through to standard error reporting
@@ -921,8 +991,34 @@ async function updateSectionWithAutoHeal(
   } catch (error) {
     try {
       const existingSnap = await getDoc(sectionRef);
-      const raw = existingSnap.exists() ? (existingSnap.data() as Record<string, unknown>) : {};
-      await healSectionDocument(sectionRef, raw, sectionId, fallbackOrder, email, fullPatch);
+      if (existingSnap.exists()) {
+        const raw = existingSnap.data() as Record<string, unknown>;
+        await healSectionDocument(
+          sectionRef,
+          raw,
+          sectionId,
+          fallbackOrder,
+          email,
+          fullPatch,
+          true
+        );
+        return;
+      }
+      const preset = PRESET_CLASSES.find((p) => p.id === sectionId);
+      const hint = readKnownSectionHints().find((h) => h.id === sectionId);
+      const recoveryRaw: Record<string, unknown> = {
+        name: preset?.name || hint?.name || 'Class Period',
+        order: hint?.order ?? fallbackOrder,
+      };
+      await healSectionDocument(
+        sectionRef,
+        recoveryRaw,
+        sectionId,
+        hint?.order ?? fallbackOrder,
+        email,
+        fullPatch,
+        false
+      );
       return;
     } catch {
       // fall through to standard error reporting
@@ -997,18 +1093,29 @@ export async function ensureWorkspaceAndSeed(teacherEmail: string): Promise<void
     );
     const existingSections = existingSectionsSnap.docs
       .map((d) => d.data() as ClassSectionDoc)
-      .sort((a, b) => a.order - b.order);
+      .sort(
+        (a, b) =>
+          (Number(a.order) || 0) - (Number(b.order) || 0) ||
+          a.name.localeCompare(b.name) ||
+          a.id.localeCompare(b.id)
+      );
 
-    const missingPresets = candidates.filter(
-      (preset) =>
-        !existingSections.some(
-          (s) =>
-            s.id === preset.id ||
-            s.name.trim().toLowerCase() === preset.name.toLowerCase()
-        )
-    );
+    // Only auto-seed missing default classes if the workspace currently has zero sections
+    // so deleting a preset period on one device never causes another device to recreate it.
+    const missingPresets =
+      existingSections.length === 0
+        ? candidates.filter(
+            (preset) =>
+              !existingSections.some(
+                (s) =>
+                  s.id === preset.id ||
+                  s.name.trim().toLowerCase() === preset.name.toLowerCase()
+              )
+          )
+        : [];
 
-    let currentActiveId = (snap.data() as WorkspaceDoc).activeSectionId;
+    const workspaceData = snap.data() as WorkspaceDoc;
+    let currentActiveId = workspaceData.activeSectionId;
 
     if (missingPresets.length > 0) {
       let nextOrder = Math.max(
@@ -1023,6 +1130,12 @@ export async function ensureWorkspaceAndSeed(teacherEmail: string): Promise<void
       let lastSeededId = '';
 
       for (const preset of missingPresets) {
+        const existingStudentsSnap = await getDocs(
+          query(
+            collection(db, `${SECTIONS_PATH}/${preset.id}/students`),
+            where('sectionId', '==', preset.id)
+          )
+        );
         batch.set(doc(db, SECTIONS_PATH, preset.id), {
           id: preset.id,
           workspaceId: WORKSPACE_ID,
@@ -1040,25 +1153,28 @@ export async function ensureWorkspaceAndSeed(teacherEmail: string): Promise<void
         nextOrder += 1;
         lastSeededId = preset.id;
 
-        preset.roster.forEach((studentName, idx) => {
-          const studentId = `${preset.studentPrefix}_${idx + 1}`;
-          batch.set(doc(db, `${SECTIONS_PATH}/${preset.id}/students`, studentId), {
-            id: studentId,
-            workspaceId: WORKSPACE_ID,
-            sectionId: preset.id,
-            name: studentName,
-            present: true,
-            passesUsed: 0,
-            outTimestamp: 0,
-            createdBy: email,
-            updatedBy: email,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+        // Only write default preset roster if subcollection does not already have students
+        if (existingStudentsSnap.empty) {
+          preset.roster.forEach((studentName, idx) => {
+            const studentId = `${preset.studentPrefix}_${idx + 1}`;
+            batch.set(doc(db, `${SECTIONS_PATH}/${preset.id}/students`, studentId), {
+              id: studentId,
+              workspaceId: WORKSPACE_ID,
+              sectionId: preset.id,
+              name: studentName,
+              present: true,
+              passesUsed: 0,
+              outTimestamp: 0,
+              createdBy: email,
+              updatedBy: email,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
           });
-        });
+        }
       }
 
-      if (lastSeededId) {
+      if (lastSeededId && !existingSections.some((s) => s.id === currentActiveId)) {
         currentActiveId = lastSeededId;
         batch.update(workspaceRef, {
           activeSectionId: lastSeededId,
@@ -1070,12 +1186,122 @@ export async function ensureWorkspaceAndSeed(teacherEmail: string): Promise<void
       await batch.commit();
     }
 
+    // Recover any orphaned custom class periods whose parent section doc was lost while student docs remain
+    const presentSectionIds = new Set([
+      ...existingSections.map((s) => s.id),
+      ...missingPresets.map((p) => p.id),
+    ]);
+    const knownHints = readKnownSectionHints();
+    const hintMap = new Map(knownHints.map((h) => [h.id, h]));
+    const bellCandidateIds: string[] = [];
+    (workspaceData.settings?.bellSchedules || []).forEach((sched) => {
+      (sched.slots || []).forEach((slot) => {
+        if (slot.sectionId) bellCandidateIds.push(slot.sectionId);
+      });
+    });
+
+    const candidateLogNames = new Map<string, string>();
+    try {
+      const logsSnap = await getDocs(
+        query(
+          collection(db, PASS_LOGS_PATH),
+          where('workspaceId', '==', WORKSPACE_ID),
+          limit(200)
+        )
+      );
+      logsSnap.docs.forEach((d) => {
+        const data = d.data() as Partial<PassLogDoc>;
+        if (
+          typeof data.sectionId === 'string' &&
+          data.sectionId &&
+          typeof data.sectionName === 'string' &&
+          data.sectionName
+        ) {
+          candidateLogNames.set(data.sectionId, data.sectionName);
+        }
+      });
+    } catch {
+      // ignore non-critical log scan error
+    }
+
+    const candidateMissingIds = Array.from(
+      new Set([
+        ...(currentActiveId ? [currentActiveId] : []),
+        ...bellCandidateIds,
+        ...knownHints.map((h) => h.id),
+        ...Array.from(candidateLogNames.keys()),
+      ])
+    ).filter(
+      (id) =>
+        id &&
+        LIMITS.ID_PATTERN.test(id) &&
+        id !== LEGACY_SAMPLE_SECTION_ID &&
+        !presentSectionIds.has(id)
+    );
+
+    if (candidateMissingIds.length > 0) {
+      let recoveryOrder =
+        Math.max(
+          0,
+          existingSections.reduce((max, s) => Math.max(max, Number(s.order) || 0), -1) + 1
+        ) + missingPresets.length;
+
+      for (const candidateId of candidateMissingIds) {
+        try {
+          const orphanStudentsSnap = await getDocs(
+            query(
+              collection(db, `${SECTIONS_PATH}/${candidateId}/students`),
+              where('sectionId', '==', candidateId)
+            )
+          );
+          if (orphanStudentsSnap.empty) continue;
+
+          const presetMeta = PRESET_CLASSES.find((p) => p.id === candidateId);
+          const hintMeta = hintMap.get(candidateId);
+          const recoveredName =
+            clampText(
+              presetMeta?.name ||
+                hintMeta?.name ||
+                candidateLogNames.get(candidateId) ||
+                'Recovered Class Period',
+              LIMITS.SECTION_NAME_MAX
+            ) || 'Recovered Class Period';
+          const recoveredOrder = Math.max(
+            0,
+            Math.min(10000, hintMeta?.order ?? recoveryOrder++)
+          );
+
+          await setDoc(doc(db, SECTIONS_PATH, candidateId), {
+            id: candidateId,
+            workspaceId: WORKSPACE_ID,
+            name: recoveredName,
+            order: recoveredOrder,
+            quickSize: workspaceData.settings?.defaultQuickSize ?? 4,
+            quickCount: workspaceData.settings?.defaultQuickCount ?? 0,
+            forceExactCount: Boolean(workspaceData.settings?.defaultForceExactCount ?? false),
+            groups: [],
+            createdBy: email,
+            updatedBy: email,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          presentSectionIds.add(candidateId);
+        } catch {
+          // continue checking other candidates
+        }
+      }
+    }
+
     // Heal any legacy or malformed section documents so future partial updates pass security rules
     for (let idx = 0; idx < existingSectionsSnap.docs.length; idx++) {
       const sDoc = existingSectionsSnap.docs[idx];
       const rawData = sDoc.data() as Record<string, unknown>;
       if (sectionNeedsHeal(rawData, sDoc.id)) {
-        await healSectionDocument(sDoc.ref, rawData, sDoc.id, idx, email);
+        try {
+          await healSectionDocument(sDoc.ref, rawData, sDoc.id, idx, email, undefined, true);
+        } catch {
+          // never block workspace load if a background heal fails
+        }
       }
     }
 
@@ -1151,7 +1377,13 @@ export function subscribeSections(
     (snap) => {
       const list = snap.docs
         .map((d) => d.data() as ClassSectionDoc)
-        .sort((a, b) => a.order - b.order);
+        .sort(
+          (a, b) =>
+            (Number(a.order) || 0) - (Number(b.order) || 0) ||
+            a.name.localeCompare(b.name) ||
+            a.id.localeCompare(b.id)
+        );
+      writeKnownSectionHints(list);
       onData(list);
     },
     (err) => {
@@ -1420,10 +1652,57 @@ export async function renameSection(
   await updateSectionWithAutoHeal(sectionId, { name: cleanName }, email);
 }
 
+export async function batchUpdateSectionsOrderAndNames(
+  updates: Array<{ sectionId: string; name: string; order: number }>,
+  teacherEmail: string
+): Promise<void> {
+  const cleanUpdates = updates
+    .map((u, idx) => ({
+      sectionId: u.sectionId,
+      name: clampText(u.name, LIMITS.SECTION_NAME_MAX),
+      order: Math.max(0, Math.min(10000, Math.round(Number.isFinite(u.order) ? u.order : idx))),
+    }))
+    .filter((u) => u.sectionId && u.name.length > 0);
+  if (cleanUpdates.length === 0) return;
+
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  if (cleanUpdates.length === 1) {
+    await updateSectionWithAutoHeal(
+      cleanUpdates[0].sectionId,
+      { name: cleanUpdates[0].name, order: cleanUpdates[0].order },
+      email
+    );
+    return;
+  }
+
+  try {
+    const batch = writeBatch(db);
+    cleanUpdates.forEach((u) => {
+      batch.update(doc(db, SECTIONS_PATH, u.sectionId), {
+        name: u.name,
+        order: u.order,
+        updatedBy: email,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch {
+    for (let idx = 0; idx < cleanUpdates.length; idx++) {
+      await updateSectionWithAutoHeal(
+        cleanUpdates[idx].sectionId,
+        { name: cleanUpdates[idx].name, order: cleanUpdates[idx].order },
+        email,
+        idx
+      );
+    }
+  }
+}
+
 export async function deleteSection(
   sectionId: string,
   fallbackSectionId: string,
-  teacherEmail: string
+  teacherEmail: string,
+  updateActiveSection = true
 ): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
   const studentsPath = `${SECTIONS_PATH}/${sectionId}/students`;
@@ -1439,12 +1718,15 @@ export async function deleteSection(
       batch.delete(sDoc.ref);
     });
     batch.delete(doc(db, SECTIONS_PATH, sectionId));
-    batch.update(doc(db, 'workspaces', WORKSPACE_ID), {
-      activeSectionId: sanitizeId(fallbackSectionId, 'sec'),
-      updatedBy: email,
-      updatedAt: serverTimestamp(),
-    });
+    if (updateActiveSection) {
+      batch.update(doc(db, 'workspaces', WORKSPACE_ID), {
+        activeSectionId: sanitizeId(fallbackSectionId, 'sec'),
+        updatedBy: email,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
+    removeKnownSectionHint(sectionId);
     const deletedPreset = PRESET_CLASSES.find((p) => p.id === sectionId);
     if (deletedPreset && typeof window !== 'undefined') {
       window.localStorage.setItem(deletedPreset.skipKey, '1');
@@ -2577,6 +2859,7 @@ export async function importBackupToFirestore(
       existingStudents.docs.forEach((d) => delBatch.delete(d.ref));
       delBatch.delete(doc(db, SECTIONS_PATH, sec.id));
       await delBatch.commit();
+      removeKnownSectionHint(sec.id);
     }
 
     let firstSectionId = '';

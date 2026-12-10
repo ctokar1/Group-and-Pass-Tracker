@@ -65,6 +65,12 @@ export function useClassroomTimer({
   const prevDefaultRef = useRef(safeDefault);
   const onLocalChangeRef = useRef(onLocalChange);
   onLocalChangeRef.current = onLocalChange;
+  const onTimerFinishedRef = useRef(onTimerFinished);
+  onTimerFinishedRef.current = onTimerFinished;
+  const stagesRef = useRef(stages);
+  stagesRef.current = stages;
+  const timerSoundEnabledRef = useRef(timerSoundEnabled);
+  timerSoundEnabledRef.current = timerSoundEnabled;
   const activeStage = stages[Math.min(stageIndex, stages.length - 1)] || stages[0];
 
   const latestRef = useRef<TimerSyncSnapshot>({
@@ -154,53 +160,64 @@ export function useClassroomTimer({
     }
   }, [stageIndex, stages.length]);
 
-  // 1s Countdown Interval
+  // 1s Countdown Interval (reads latestRef cleanly without side effects inside state updaters)
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          if (timerMode === 'chained' && stageIndex + 1 < stages.length) {
-            const nextIdx = stageIndex + 1;
-            const nextStage = stages[nextIdx];
-            setStageIndex(nextIdx);
-            setTotalPhaseSeconds(nextStage.durationSeconds);
-            setTimerCompleted(false);
-            syncInputsFromSeconds(nextStage.durationSeconds);
-            if (timerSoundEnabled) playProjectorChime();
-            onTimerFinished(nextStage.title);
-            return nextStage.durationSeconds;
-          }
-          setTimerRunning(false);
-          setTimerCompleted(true);
-          syncInputsFromSeconds(0);
-          if (timerSoundEnabled) playProjectorChime();
-          onTimerFinished();
-          return 0;
+      const snap = latestRef.current;
+      const prev = snap.secondsRemaining;
+      const currentStages = stagesRef.current;
+      if (prev <= 1) {
+        if (snap.timerMode === 'chained' && snap.stageIndex + 1 < currentStages.length) {
+          const nextIdx = snap.stageIndex + 1;
+          const nextStage = currentStages[nextIdx];
+          const nextSecs = nextStage.durationSeconds;
+          setStageIndex(nextIdx);
+          setTotalPhaseSeconds(nextSecs);
+          setSecondsRemaining(nextSecs);
+          setTimerCompleted(false);
+          const { m, s } = syncInputsFromSeconds(nextSecs);
+          if (timerSoundEnabledRef.current) playProjectorChime();
+          onTimerFinishedRef.current(nextStage.title);
+          emitSnapshotPatch({
+            stageIndex: nextIdx,
+            totalPhaseSeconds: nextSecs,
+            secondsRemaining: nextSecs,
+            timerCompleted: false,
+            minInput: m,
+            secInput: s,
+          });
+          return;
         }
-        const next = prev - 1;
-        syncInputsFromSeconds(next);
-        return next;
-      });
+        setTimerRunning(false);
+        setTimerCompleted(true);
+        setSecondsRemaining(0);
+        const { m, s } = syncInputsFromSeconds(0);
+        if (timerSoundEnabledRef.current) playProjectorChime();
+        onTimerFinishedRef.current();
+        emitSnapshotPatch({
+          timerRunning: false,
+          timerCompleted: true,
+          secondsRemaining: 0,
+          minInput: m,
+          secInput: s,
+        });
+        return;
+      }
+
+      const next = prev - 1;
+      setSecondsRemaining(next);
+      syncInputsFromSeconds(next);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [
-    timerRunning,
-    timerMode,
-    stageIndex,
-    stages,
-    timerSoundEnabled,
-    onTimerFinished,
-    syncInputsFromSeconds,
-  ]);
+  }, [timerRunning, syncInputsFromSeconds, emitSnapshotPatch]);
 
   const setShowInlineTimer = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
     (action) => {
-      setShowInlineTimerState((prev) => {
-        const next = typeof action === 'function' ? action(prev) : action;
-        emitSnapshotPatch({ showInlineTimer: next });
-        return next;
-      });
+      const prev = latestRef.current.showInlineTimer;
+      const next = typeof action === 'function' ? action(prev) : action;
+      setShowInlineTimerState(next);
+      emitSnapshotPatch({ showInlineTimer: next });
     },
     [emitSnapshotPatch]
   );
@@ -362,33 +379,32 @@ export function useClassroomTimer({
 
   const adjustSeconds = useCallback(
     (delta: number) => {
+      const snap = latestRef.current;
+      const next = Math.max(0, Math.min(59999, snap.secondsRemaining + delta));
+      let nextCustom = snap.customDurationSeconds;
+      let nextTotal = snap.totalPhaseSeconds;
+      if (!snap.timerRunning && next > 0) {
+        nextCustom = next;
+        nextTotal = next;
+        setCustomDurationSeconds(next);
+        setTotalPhaseSeconds(next);
+      } else if (next > snap.totalPhaseSeconds) {
+        nextTotal = next;
+        setTotalPhaseSeconds(next);
+      }
       setTimerCompleted(false);
-      setSecondsRemaining((prev) => {
-        const next = Math.max(0, Math.min(59999, prev + delta));
-        let nextCustom = customDurationSeconds;
-        let nextTotal = totalPhaseSeconds;
-        if (!timerRunning && next > 0) {
-          nextCustom = next;
-          nextTotal = next;
-          setCustomDurationSeconds(next);
-          setTotalPhaseSeconds(next);
-        } else if (next > totalPhaseSeconds) {
-          nextTotal = next;
-          setTotalPhaseSeconds(next);
-        }
-        const { m, s } = syncInputsFromSeconds(next);
-        emitSnapshotPatch({
-          timerCompleted: false,
-          secondsRemaining: next,
-          customDurationSeconds: nextCustom,
-          totalPhaseSeconds: nextTotal,
-          minInput: m,
-          secInput: s,
-        });
-        return next;
+      setSecondsRemaining(next);
+      const { m, s } = syncInputsFromSeconds(next);
+      emitSnapshotPatch({
+        timerCompleted: false,
+        secondsRemaining: next,
+        customDurationSeconds: nextCustom,
+        totalPhaseSeconds: nextTotal,
+        minInput: m,
+        secInput: s,
       });
     },
-    [timerRunning, customDurationSeconds, totalPhaseSeconds, syncInputsFromSeconds, emitSnapshotPatch]
+    [syncInputsFromSeconds, emitSnapshotPatch]
   );
 
   const applyPresetSeconds = useCallback(

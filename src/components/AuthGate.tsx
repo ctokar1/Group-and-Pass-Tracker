@@ -121,7 +121,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ authReady, user, isAuthorize
               <span className="font-semibold text-white block">Authorized Google Accounts</span>
               <span className="text-amber-300 font-mono-tabular">c_tokar@chuh.org</span>
               <span className="text-slate-500 mx-1.5">·</span>
-              <span className="text-amber-300 font-mono-tabular">J_kravitz@chuh.org</span>
+              <span className="text-amber-300 font-mono-tabular">j_kravitz@chuh.org</span>
             </div>
           </div>
         </div>

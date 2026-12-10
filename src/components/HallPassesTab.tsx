@@ -138,10 +138,23 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
     }
   };
 
+  const currentlyOut = useMemo(
+    () =>
+      students
+        .filter((st) => st.outTimestamp > 0)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [students]
+  );
+
+  const shouldTickLiveClock =
+    currentlyOut.length > 0 || Boolean(deadZone?.locked);
+
   useEffect(() => {
+    if (!shouldTickLiveClock) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [shouldTickLiveClock]);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -179,7 +192,6 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
   const filteredRoster = sortedRoster.filter((st) =>
     st.name.toLowerCase().includes(queryText)
   );
-  const currentlyOut = sortedRoster.filter((st) => st.outTimestamp > 0);
   const atOutLimit =
     maxConcurrentPasses > 0 && currentlyOut.length >= maxConcurrentPasses;
   const limitSummaryText =

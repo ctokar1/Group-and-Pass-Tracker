@@ -31,6 +31,8 @@ export const NoiseMeterWidget: React.FC<NoiseMeterWidgetProps> = ({ onClose }) =
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const sensitivityRef = useRef(sensitivity);
+  const lastLevelRef = useRef(0);
+  const lastUpdateTsRef = useRef(0);
 
   useEffect(() => {
     sensitivityRef.current = sensitivity;
@@ -103,7 +105,12 @@ export const NoiseMeterWidget: React.FC<NoiseMeterWidgetProps> = ({ onClose }) =
           100,
           Math.max(0, Math.round(rms * 240 * sensitivityRef.current))
         );
-        setLevel(scaled);
+        const now = performance.now();
+        if (scaled !== lastLevelRef.current && now - lastUpdateTsRef.current >= 50) {
+          lastLevelRef.current = scaled;
+          lastUpdateTsRef.current = now;
+          setLevel(scaled);
+        }
         rafRef.current = window.requestAnimationFrame(sampleLoop);
       };
       sampleLoop();

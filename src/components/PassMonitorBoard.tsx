@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
@@ -88,10 +88,31 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
   const [kioskFeedback, setKioskFeedback] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  const currentlyOut = useMemo(
+    () =>
+      students
+        .filter((s) => s.outTimestamp > 0)
+        .sort((a, b) => a.outTimestamp - b.outTimestamp),
+    [students]
+  );
+
+  const shouldTickLiveClock = currentlyOut.length > 0 || Boolean(deadZone?.locked);
 
   useEffect(() => {
+    if (!shouldTickLiveClock) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
+  }, [shouldTickLiveClock]);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
   }, []);
 
   const exemptSet = useMemo(() => new Set(exemptDestinations), [exemptDestinations]);
@@ -108,14 +129,6 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
 
   const sortedStudents = useMemo(
     () => [...students].sort((a, b) => a.name.localeCompare(b.name)),
-    [students]
-  );
-
-  const currentlyOut = useMemo(
-    () =>
-      students
-        .filter((s) => s.outTimestamp > 0)
-        .sort((a, b) => a.outTimestamp - b.outTimestamp),
     [students]
   );
   const atOutLimit =
@@ -160,8 +173,12 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
   }, [eligibleToQueue, selectedStudentId]);
 
   const showTempFeedback = (msg: string) => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
     setKioskFeedback(msg);
-    window.setTimeout(() => {
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null;
       setKioskFeedback((prev) => (prev === msg ? null : prev));
     }, 3500);
   };

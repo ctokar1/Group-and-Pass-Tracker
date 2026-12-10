@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -264,6 +264,15 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   const [parentPhoneDirty, setParentPhoneDirty] = useState(false);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const applyStudentContext = (
     matchedStudent: StudentDoc | undefined,
@@ -429,6 +438,17 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
     }
   }, [activeStudent, primarySyncedPhone, parentPhoneDirty]);
 
+  const guardianContactMap = useMemo(() => {
+    const map = new Map<string, { emails: string[]; phones: GuardianPhoneOption[] }>();
+    for (const st of sortedStudents) {
+      map.set(st.id, {
+        emails: getUniqueGuardianEmails(st),
+        phones: getUniqueGuardianPhones(st),
+      });
+    }
+    return map;
+  }, [sortedStudents]);
+
   const filteredQuickStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
     return sortedStudents.filter((st) => {
@@ -438,11 +458,11 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
         return st.attendanceStatus === 'absent' || !st.present;
       }
       if (quickFilter === 'max_passes') return st.passesUsed >= maxPasses;
-      if (quickFilter === 'has_email') return getUniqueGuardianEmails(st).length > 0;
-      if (quickFilter === 'has_phone') return getUniqueGuardianPhones(st).length > 0;
+      if (quickFilter === 'has_email') return (guardianContactMap.get(st.id)?.emails.length || 0) > 0;
+      if (quickFilter === 'has_phone') return (guardianContactMap.get(st.id)?.phones.length || 0) > 0;
       return true;
     });
-  }, [sortedStudents, studentSearch, quickFilter, maxPasses]);
+  }, [sortedStudents, studentSearch, quickFilter, maxPasses, guardianContactMap]);
 
   const filterCounts = useMemo(
     () => ({
@@ -450,10 +470,10 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
       tardy: sortedStudents.filter((s) => s.attendanceStatus === 'tardy').length,
       absent: sortedStudents.filter((s) => s.attendanceStatus === 'absent' || !s.present).length,
       max_passes: sortedStudents.filter((s) => s.passesUsed >= maxPasses).length,
-      has_email: sortedStudents.filter((s) => getUniqueGuardianEmails(s).length > 0).length,
-      has_phone: sortedStudents.filter((s) => getUniqueGuardianPhones(s).length > 0).length,
+      has_email: sortedStudents.filter((s) => (guardianContactMap.get(s.id)?.emails.length || 0) > 0).length,
+      has_phone: sortedStudents.filter((s) => (guardianContactMap.get(s.id)?.phones.length || 0) > 0).length,
     }),
-    [sortedStudents, maxPasses]
+    [sortedStudents, maxPasses, guardianContactMap]
   );
 
   const resolvedStudentName =
@@ -589,15 +609,44 @@ export const ReferralsTab: React.FC<ReferralsTabProps> = ({
   };
 
   const handleCopy = async (key: string, text: string, toastMsg: string) => {
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(text);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
       setCopiedKey(key);
       onCopied?.(toastMsg);
-      window.setTimeout(() => {
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => {
+        copyTimeoutRef.current = null;
         setCopiedKey((prev) => (prev === key ? null : prev));
       }, 2200);
-    } catch {
-      // ignore clipboard errors
+    } else {
+      onCopied?.('Copy blocked by browser — select the text box and press Ctrl+C');
     }
   };
 

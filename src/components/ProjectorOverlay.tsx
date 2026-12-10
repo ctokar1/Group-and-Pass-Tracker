@@ -499,13 +499,16 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
   }, [assignedStudents, clearSpotlightTimeout]);
 
   // Keyboard hotkey triggers passed from App.tsx
+  const startPauseTimerRef = useRef(timer.startPauseTimer);
+  startPauseTimerRef.current = timer.startPauseTimer;
+
   useEffect(() => {
     if (!open) return;
     if (timerToggleTrigger !== lastTimerTriggerRef.current) {
       lastTimerTriggerRef.current = timerToggleTrigger;
-      timer.startPauseTimer();
+      startPauseTimerRef.current();
     }
-  }, [open, timerToggleTrigger, timer]);
+  }, [open, timerToggleTrigger]);
 
   useEffect(() => {
     if (!open) return;

@@ -351,6 +351,7 @@ export const SmartboardPresentationView: React.FC<SmartboardPresentationViewProp
           {screen === 'checklist' && (
             <ChecklistDisplay
               mode="fullscreen"
+              embedded
               section={section}
               textScale={textScale}
               onChangeTextScale={onChangeTextScale}

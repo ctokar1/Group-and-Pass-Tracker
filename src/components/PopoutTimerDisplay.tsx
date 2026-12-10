@@ -247,7 +247,7 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
                 type="button"
                 onClick={() => stepStage(-1)}
                 disabled={stageIndex === 0}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white rounded-lg cursor-pointer"
+                className="w-9 h-9 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white rounded-lg flex items-center justify-center cursor-pointer"
                 aria-label="Previous phase"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -257,7 +257,7 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
                   key={st.id}
                   type="button"
                   onClick={() => selectStage(idx)}
-                  className={`w-7 h-7 rounded-lg text-xs font-black font-mono-tabular cursor-pointer transition-colors ${
+                  className={`min-w-[36px] h-9 px-2 rounded-lg text-xs font-black font-mono-tabular cursor-pointer transition-colors ${
                     idx === stageIndex
                       ? 'bg-amber-400 text-black'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -271,7 +271,7 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
                 type="button"
                 onClick={() => stepStage(1)}
                 disabled={stageIndex >= stages.length - 1}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white rounded-lg cursor-pointer"
+                className="w-9 h-9 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white rounded-lg flex items-center justify-center cursor-pointer"
                 aria-label="Next phase"
               >
                 <ChevronRight className="w-4 h-4" />

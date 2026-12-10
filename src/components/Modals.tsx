@@ -1,5 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, Lock, Pencil, Shuffle, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  GripVertical,
+  Lock,
+  Pencil,
+  Shuffle,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   COLOR_DEFINITIONS,
   LIMITS,
@@ -29,14 +39,31 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({
   const [displayName, setDisplayName] = useState('Ready?');
   const [displayGroup, setDisplayGroup] = useState('Click Pick Random Student below');
   const [isSpinning, setIsSpinning] = useState(false);
+  const spinIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) {
+      if (spinIntervalRef.current !== null) {
+        window.clearInterval(spinIntervalRef.current);
+        spinIntervalRef.current = null;
+      }
       setDisplayName('Ready?');
       setDisplayGroup('Click Pick Random Student below');
       setIsSpinning(false);
+      return;
     }
-  }, [open]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (spinIntervalRef.current !== null) {
+        window.clearInterval(spinIntervalRef.current);
+        spinIntervalRef.current = null;
+      }
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -59,13 +86,19 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({
     if (isSpinning) return;
     setIsSpinning(true);
     let count = 0;
-    const interval = window.setInterval(() => {
+    if (spinIntervalRef.current !== null) {
+      window.clearInterval(spinIntervalRef.current);
+    }
+    spinIntervalRef.current = window.setInterval(() => {
       const rand = assigned[Math.floor(Math.random() * assigned.length)];
       setDisplayName(rand.studentName);
       setDisplayGroup(`Station: ${rand.groupName}`);
       count++;
       if (count >= 20) {
-        window.clearInterval(interval);
+        if (spinIntervalRef.current !== null) {
+          window.clearInterval(spinIntervalRef.current);
+          spinIntervalRef.current = null;
+        }
         const winner = assigned[Math.floor(Math.random() * assigned.length)];
         setDisplayName(winner.studentName);
         setDisplayGroup(`🏆 Winner from ${winner.groupName}!`);
@@ -76,8 +109,17 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-amber-500/50 rounded-3xl max-w-lg w-full p-6 space-y-6 text-center">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tiger Student Spotlight"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-amber-500/50 rounded-3xl max-w-lg w-full p-6 space-y-6 text-center"
+      >
         <div className="w-16 h-16 bg-amber-400 text-black rounded-2xl mx-auto flex items-center justify-center text-3xl font-black">
           🎯
         </div>
@@ -139,14 +181,32 @@ export const ProjectorRulesModal: React.FC<ProjectorRulesModalProps> = ({
   onReshuffleAndClose,
   onClose,
 }) => {
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
   const qSize = section?.quickSize ?? 4;
   const qCount = section?.quickCount ?? 0;
   const forceExact = Boolean(section?.forceExactCount);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 space-y-6">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick Group Rules"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 space-y-6"
+      >
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div>
             <h3 className="font-black text-xl text-white flex items-center gap-2">
@@ -257,6 +317,15 @@ export const AddSectionModal: React.FC<AddSectionModalProps> = ({ open, onCreate
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -274,9 +343,16 @@ export const AddSectionModal: React.FC<AddSectionModalProps> = ({ open, onCreate
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create New Class Section"
+    >
       <form
         onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
         className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4"
       >
         <h3 className="font-black text-lg text-white">Create New Class Section</h3>
@@ -310,12 +386,15 @@ export const AddSectionModal: React.FC<AddSectionModalProps> = ({ open, onCreate
   );
 };
 
-/* 3b. Edit Class Names Modal */
+/* 3b. Manage Class Periods Modal (Reorder, Rename & Delete) */
 interface EditClassNamesModalProps {
   open: boolean;
   sections: ClassSectionDoc[];
   activeSectionId: string;
-  onSaveRenames: (updates: Array<{ sectionId: string; name: string }>) => Promise<void>;
+  onSaveSections: (
+    updates: Array<{ sectionId: string; name: string; order: number }>
+  ) => Promise<void>;
+  onDeleteSection: (sectionId: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -323,46 +402,153 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
   open,
   sections,
   activeSectionId,
-  onSaveRenames,
+  onSaveSections,
+  onDeleteSection,
   onClose,
 }) => {
+  const [orderedIds, setOrderedIds] = useState<string[]>([]);
   const [draftNames, setDraftNames] = useState<Record<string, string>>({});
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [inputHoverId, setInputHoverId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    const initial: Record<string, string> = {};
-    sections.forEach((sec) => {
-      initial[sec.id] = sec.name;
-    });
-    setDraftNames(initial);
-  }, [open, sections]);
+    if (!open) {
+      wasOpenRef.current = false;
+      setConfirmDeleteId(null);
+      setDraggedId(null);
+      setDragOverId(null);
+      setInputHoverId(null);
+      return;
+    }
+
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setOrderedIds(sections.map((s) => s.id));
+      const initial: Record<string, string> = {};
+      sections.forEach((sec) => {
+        initial[sec.id] = sec.name;
+      });
+      setDraftNames(initial);
+    } else {
+      // Keep unsaved order and edited names for surviving sections if a period is deleted/added while open
+      const liveIds = new Set(sections.map((s) => s.id));
+      setOrderedIds((prev) => {
+        const kept = prev.filter((id) => liveIds.has(id));
+        const added = sections.map((s) => s.id).filter((id) => !kept.includes(id));
+        return [...kept, ...added];
+      });
+      setDraftNames((prev) => {
+        const next: Record<string, string> = {};
+        sections.forEach((sec) => {
+          next[sec.id] = sec.id in prev ? prev[sec.id] : sec.name;
+        });
+        return next;
+      });
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, sections, onClose]);
 
   if (!open) return null;
 
-  const updatesToSave = sections
-    .map((sec) => ({
+  const sectionMap = new Map(sections.map((s) => [s.id, s]));
+  const orderedSections = orderedIds
+    .map((id) => sectionMap.get(id))
+    .filter((s): s is ClassSectionDoc => Boolean(s));
+
+  const moveRow = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= orderedSections.length ||
+      toIdx >= orderedSections.length
+    ) {
+      return;
+    }
+    setOrderedIds((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleRowDrop = (targetId: string) => {
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+    const fromIdx = orderedIds.indexOf(draggedId);
+    const toIdx = orderedIds.indexOf(targetId);
+    if (fromIdx !== -1 && toIdx !== -1) {
+      moveRow(fromIdx, toIdx);
+    }
+    setDraggedId(null);
+    setDragOverId(null);
+  };
+
+  const handleConfirmDelete = async (sectionId: string) => {
+    if (deletingId || orderedSections.length <= 1) return;
+    setDeletingId(sectionId);
+    try {
+      await onDeleteSection(sectionId);
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const updatesToSave = orderedSections
+    .map((sec, idx) => ({
       sectionId: sec.id,
       name: (draftNames[sec.id] ?? sec.name).trim().slice(0, LIMITS.SECTION_NAME_MAX),
-      original: sec.name.trim(),
+      order: idx,
+      originalName: sec.name.trim(),
+      originalIndex: sections.findIndex((s) => s.id === sec.id),
+      originalOrder: sec.order,
     }))
-    .filter((item) => item.name !== item.original);
+    .filter(
+      (item) =>
+        item.name !== item.originalName ||
+        item.order !== item.originalIndex ||
+        item.order !== item.originalOrder
+    );
 
-  const hasBlankName = sections.some(
+  const hasOrderChanged = orderedSections.some((sec, idx) => sections[idx]?.id !== sec.id);
+  const renamedCount = orderedSections.filter(
+    (sec) => (draftNames[sec.id] ?? sec.name).trim().slice(0, LIMITS.SECTION_NAME_MAX) !== sec.name.trim()
+  ).length;
+  const hasAnyChanges = hasOrderChanged || renamedCount > 0;
+  const hasBlankName = orderedSections.some(
     (sec) => !(draftNames[sec.id] ?? sec.name).trim()
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || hasBlankName) return;
-    if (updatesToSave.length === 0) {
+    if (!hasAnyChanges || updatesToSave.length === 0) {
       onClose();
       return;
     }
     setSaving(true);
     try {
-      await onSaveRenames(
-        updatesToSave.map(({ sectionId, name }) => ({ sectionId, name }))
+      await onSaveSections(
+        orderedSections.map((sec, idx) => ({
+          sectionId: sec.id,
+          name: (draftNames[sec.id] ?? sec.name).trim().slice(0, LIMITS.SECTION_NAME_MAX),
+          order: idx,
+        }))
       );
       onClose();
     } finally {
@@ -374,20 +560,23 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
     <div
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Manage Class Periods"
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+        className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 space-y-4 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div>
             <h3 className="font-black text-lg text-white flex items-center gap-2">
               <Pencil className="w-4 h-4 text-amber-400" />
-              Edit Class Names
+              Manage Class Periods
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Rename any class period below. Changes sync across rosters, projector view, and schedules.
+              Reorder periods with arrows or drag, edit names inline, or delete unused periods.
             </p>
           </div>
           <button
@@ -400,37 +589,125 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
-          {sections.map((sec, idx) => {
+        <div className="space-y-2.5 max-h-[58vh] overflow-y-auto pr-1">
+          {orderedSections.map((sec, idx) => {
             const isCurrent = sec.id === activeSectionId;
             const currentValue = draftNames[sec.id] ?? sec.name;
             const isEmpty = !currentValue.trim();
+            const isConfirmingDelete = confirmDeleteId === sec.id;
+            const isDeletingThis = deletingId === sec.id;
+            const isDragTarget = dragOverId === sec.id && draggedId !== sec.id;
+
             return (
               <div
                 key={sec.id}
+                draggable={!isConfirmingDelete && !saving && !deletingId && inputHoverId !== sec.id}
+                onDragStart={() => setDraggedId(sec.id)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverId !== sec.id) setDragOverId(sec.id);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleRowDrop(sec.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
                 className={`p-3 rounded-2xl border transition-colors ${
-                  isCurrent
+                  isDragTarget
+                    ? 'bg-amber-400/10 border-amber-400'
+                    : isCurrent
                     ? 'bg-slate-950 border-amber-400/50'
                     : 'bg-slate-950/70 border-slate-800'
-                }`}
+                } ${draggedId === sec.id ? 'opacity-50' : ''}`}
               >
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor={`edit-class-name-${sec.id}`}
-                    className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400"
-                  >
-                    Class {idx + 1}
-                  </label>
-                  {isCurrent && (
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30">
-                      Current Period
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="text-slate-500 hover:text-amber-300 cursor-grab active:cursor-grabbing shrink-0"
+                      title="Drag to reorder"
+                      aria-hidden="true"
+                    >
+                      <GripVertical className="w-4 h-4" />
                     </span>
-                  )}
+                    <span className="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-md bg-slate-800 text-[11px] font-black font-mono-tabular text-amber-300">
+                      #{idx + 1}
+                    </span>
+                    {isCurrent && (
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30">
+                        Current Period
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => moveRow(idx, idx - 1)}
+                      disabled={idx === 0 || saving || Boolean(deletingId)}
+                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+                      title="Move period up"
+                      aria-label={`Move ${sec.name} up`}
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveRow(idx, idx + 1)}
+                      disabled={idx >= orderedSections.length - 1 || saving || Boolean(deletingId)}
+                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
+                      title="Move period down"
+                      aria-label={`Move ${sec.name} down`}
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+
+                    {!isConfirmingDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(sec.id)}
+                        disabled={orderedSections.length <= 1 || saving || Boolean(deletingId)}
+                        className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-950 disabled:opacity-30 text-slate-400 hover:text-rose-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors ml-1"
+                        title={
+                          orderedSections.length <= 1
+                            ? 'At least one class period is required'
+                            : `Delete ${sec.name}`
+                        }
+                        aria-label={`Delete ${sec.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1 ml-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmDelete(sec.id)}
+                          disabled={isDeletingThis}
+                          className="h-8 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-extrabold text-[11px] cursor-pointer"
+                        >
+                          {isDeletingThis ? 'Deleting...' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          disabled={isDeletingThis}
+                          className="h-8 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-[11px] cursor-pointer"
+                        >
+                          Keep
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
+
                 <input
                   id={`edit-class-name-${sec.id}`}
                   type="text"
                   value={currentValue}
+                  onMouseEnter={() => setInputHoverId(sec.id)}
+                  onMouseLeave={() => setInputHoverId((curr) => (curr === sec.id ? null : curr))}
                   onChange={(e) =>
                     setDraftNames((prev) => ({
                       ...prev,
@@ -438,7 +715,7 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
                     }))
                   }
                   maxLength={LIMITS.SECTION_NAME_MAX}
-                  autoFocus={isCurrent || (sections.length === 1 && idx === 0)}
+                  autoFocus={isCurrent || (orderedSections.length === 1 && idx === 0)}
                   placeholder="Enter class name..."
                   className={`w-full bg-slate-900 border rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400 ${
                     isEmpty ? 'border-rose-500' : 'border-slate-700'
@@ -452,21 +729,25 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
         <div className="flex gap-2 pt-1">
           <button
             type="submit"
-            disabled={saving || hasBlankName || updatesToSave.length === 0}
+            disabled={saving || Boolean(deletingId) || hasBlankName || !hasAnyChanges}
             className="flex-1 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black font-extrabold text-xs rounded-xl cursor-pointer transition-colors"
           >
             {saving
               ? 'Saving...'
-              : updatesToSave.length > 0
-              ? `Save ${updatesToSave.length} Change${updatesToSave.length === 1 ? '' : 's'}`
-              : 'Save Class Names'}
+              : hasOrderChanged && renamedCount > 0
+              ? 'Save Order & Names'
+              : hasOrderChanged
+              ? 'Save Period Order'
+              : renamedCount > 0
+              ? `Save ${renamedCount} Name${renamedCount === 1 ? '' : 's'}`
+              : 'Save Changes'}
           </button>
           <button
             type="button"
             onClick={onClose}
             className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl border border-slate-700 cursor-pointer"
           >
-            Cancel
+            {hasAnyChanges ? 'Cancel' : 'Done'}
           </button>
         </div>
       </form>
@@ -490,13 +771,31 @@ export const QuickMoveModal: React.FC<QuickMoveModalProps> = ({
   onExecuteMove,
   onClose,
 }) => {
+  useEffect(() => {
+    if (!target) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [target, onClose]);
+
   if (!target || !section) return null;
   const student = students.find((s) => s.id === target.studentId);
   if (!student) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Move Student to Group"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4"
+      >
         <h3 className="font-black text-lg text-white flex items-center gap-2">
           <ArrowLeftRight className="w-5 h-5 text-amber-400" />
           Move Student to Group
@@ -548,6 +847,15 @@ export const ResetPassesModal: React.FC<ResetPassesModalProps> = ({
 }) => {
   const [resetting, setResetting] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleConfirm = async () => {
@@ -562,8 +870,17 @@ export const ResetPassesModal: React.FC<ResetPassesModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-rose-500/40 rounded-3xl max-w-md w-full p-6 space-y-4 text-center">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Reset Passes for Quarter"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-rose-500/40 rounded-3xl max-w-md w-full p-6 space-y-4 text-center"
+      >
         <div className="w-12 h-12 bg-rose-500/20 text-rose-400 rounded-2xl mx-auto flex items-center justify-center text-2xl font-black">
           🚨
         </div>

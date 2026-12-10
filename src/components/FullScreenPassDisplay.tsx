@@ -138,6 +138,16 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
     }
   };
 
+  const currentlyOut = useMemo(
+    () =>
+      students
+        .filter((s) => s.outTimestamp > 0)
+        .sort((a, b) => a.outTimestamp - b.outTimestamp),
+    [students]
+  );
+
+  const shouldTickLiveClock = open && (currentlyOut.length > 0 || Boolean(deadZone?.locked));
+
   useEffect(() => {
     if (!open) {
       setSelectedDestination('Restroom');
@@ -145,10 +155,11 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
       setQueuePickerId('');
       return;
     }
+    if (!shouldTickLiveClock) return;
     setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [open]);
+  }, [open, shouldTickLiveClock]);
 
   useEffect(() => {
     if (!open || embedded) return;
@@ -180,14 +191,6 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
 
   const sortedStudents = useMemo(
     () => [...students].sort((a, b) => a.name.localeCompare(b.name)),
-    [students]
-  );
-
-  const currentlyOut = useMemo(
-    () =>
-      students
-        .filter((s) => s.outTimestamp > 0)
-        .sort((a, b) => a.outTimestamp - b.outTimestamp),
     [students]
   );
 

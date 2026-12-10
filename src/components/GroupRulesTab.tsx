@@ -75,9 +75,11 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
   const [renameValue, setRenameValue] = useState(section?.name || '');
   const [studentAId, setStudentAId] = useState('');
   const [studentBId, setStudentBId] = useState('');
+  const [confirmDeleteSection, setConfirmDeleteSection] = useState(false);
 
   useEffect(() => {
     setRenameValue(section?.name || '');
+    setConfirmDeleteSection(false);
   }, [section?.id, section?.name]);
 
   const sortedStudents = useMemo(
@@ -434,7 +436,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                 className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-lg border border-slate-700 flex items-center gap-1.5 cursor-pointer"
               >
                 <Pencil className="w-3 h-3" />
-                Edit All Classes
+                Manage All Periods
               </button>
             )}
           </div>
@@ -463,15 +465,40 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                 Save Name
               </button>
             </div>
-            <button
-              type="button"
-              onClick={onDeleteSection}
-              disabled={sectionsCount <= 1}
-              className="w-full py-2.5 bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-40 text-rose-300 font-bold text-xs rounded-xl border border-rose-800/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Delete Current Section
-            </button>
+            {!confirmDeleteSection ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteSection(true)}
+                disabled={sectionsCount <= 1}
+                className="w-full py-2.5 bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-40 text-rose-300 font-bold text-xs rounded-xl border border-rose-800/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Current Period
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 bg-rose-950/40 border border-rose-500/40 rounded-xl p-2">
+                <span className="text-xs font-bold text-rose-200 flex-1 truncate pl-1">
+                  Delete {section?.name || 'this period'}?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteSection(false);
+                    void onDeleteSection();
+                  }}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-lg cursor-pointer"
+                >
+                  Confirm Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteSection(false)}
+                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -482,7 +509,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
           </h2>
           <p className="text-xs text-slate-400 leading-relaxed">
             Rosters and hall passes sync live between <span className="text-amber-300">c_tokar@chuh.org</span> and{' '}
-            <span className="text-amber-300">J_kravitz@chuh.org</span>. Export or restore a JSON snapshot anytime.
+            <span className="text-amber-300">j_kravitz@chuh.org</span>. Export or restore a JSON snapshot anytime.
           </p>
           <div className="flex gap-2">
             <button

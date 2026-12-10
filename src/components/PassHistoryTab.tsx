@@ -108,10 +108,17 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
   const [viewMode, setViewMode] = useState<'trips' | 'students' | 'events'>('trips');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const hasActiveOut = useMemo(
+    () => students.some((s) => s.outTimestamp > 0),
+    [students]
+  );
+
   useEffect(() => {
+    if (!hasActiveOut) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [hasActiveOut]);
 
   const tripRows = useMemo<TripRow[]>(() => {
     const activeStudents = students.filter((s) => s.outTimestamp > 0);

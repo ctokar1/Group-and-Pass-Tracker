@@ -15,6 +15,7 @@ import {
   applyDefaultGroupingToAllSections,
   applyFloorPlanToAllSections,
   batchApplyStudentProfiles,
+  batchUpdateSectionsOrderAndNames,
   bulkAddStudents,
   clearPassLogs,
   createSection,
@@ -393,10 +394,17 @@ export default function App() {
 
   const mergedSections = useMemo(
     () =>
-      sections.map((sec) => {
-        const optPatch = optimisticSectionPatches[sec.id];
-        return optPatch ? { ...sec, ...optPatch } : sec;
-      }),
+      sections
+        .map((sec) => {
+          const optPatch = optimisticSectionPatches[sec.id];
+          return optPatch ? { ...sec, ...optPatch } : sec;
+        })
+        .sort(
+          (a, b) =>
+            (Number(a.order) || 0) - (Number(b.order) || 0) ||
+            a.name.localeCompare(b.name) ||
+            a.id.localeCompare(b.id)
+        ),
     [sections, optimisticSectionPatches]
   );
 
@@ -502,7 +510,7 @@ export default function App() {
         void updateWorkspaceLiveDisplay(nextPayload, teacherEmail).catch(() => {
           // ignore background timer sync failure
         });
-      }, 180);
+      }, 1000);
     },
     [workspaceReady, teacherEmail, isPassBoardMode]
   );
@@ -564,6 +572,19 @@ export default function App() {
   const isPresentationActiveHereRef = useRef(isPresentationActiveHere);
   isPresentationActiveHereRef.current = isPresentationActiveHere;
 
+  const localModalFlagsRef = useRef({
+    projectorOpen,
+    fullScreenPassOpen,
+    checklistPresentationOpen,
+    timerPopoutOpen,
+  });
+  localModalFlagsRef.current = {
+    projectorOpen,
+    fullScreenPassOpen,
+    checklistPresentationOpen,
+    timerPopoutOpen,
+  };
+
   const broadcastStatePatch = useCallback((patch: Partial<LivePresentationState>) => {
     syncTransportRef.current?.post({
       type: 'STATE_PATCH',
@@ -623,9 +644,13 @@ export default function App() {
     liveDisplayConfigRef.current = ld;
 
     setPresentationScreen(ld.screen);
+    const modalFlags = localModalFlagsRef.current;
     if (
       !isPresentationMode &&
-      (projectorOpen || fullScreenPassOpen || checklistPresentationOpen || timerPopoutOpen)
+      (modalFlags.projectorOpen ||
+        modalFlags.fullScreenPassOpen ||
+        modalFlags.checklistPresentationOpen ||
+        modalFlags.timerPopoutOpen)
     ) {
       if (ld.screen === 'groups') {
         setFullScreenPassOpen(false);
@@ -669,7 +694,7 @@ export default function App() {
       Date.now() - ld.spotlightTriggerAt < 15000
     ) {
       lastSpotlightTriggerAtRef.current = ld.spotlightTriggerAt;
-      if (isPresentationMode || projectorOpen) {
+      if (isPresentationMode || localModalFlagsRef.current.projectorOpen) {
         setPresentationScreen('groups');
         setSpotlightTrigger((n) => n + 1);
       }
@@ -689,10 +714,6 @@ export default function App() {
     isPassBoardMode,
     workspace?.liveDisplay,
     isPresentationMode,
-    projectorOpen,
-    fullScreenPassOpen,
-    checklistPresentationOpen,
-    timerPopoutOpen,
   ]);
 
   // Initialize cross-tab BroadcastChannel sync & presence heartbeat
@@ -781,9 +802,13 @@ export default function App() {
         const p = msg.patch;
         if (p.screen !== undefined) {
           setPresentationScreen(p.screen);
+          const modalFlags = localModalFlagsRef.current;
           if (
             !isPresentationMode &&
-            (projectorOpen || fullScreenPassOpen || checklistPresentationOpen || timerPopoutOpen)
+            (modalFlags.projectorOpen ||
+              modalFlags.fullScreenPassOpen ||
+              modalFlags.checklistPresentationOpen ||
+              modalFlags.timerPopoutOpen)
           ) {
             if (p.screen === 'groups') {
               setFullScreenPassOpen(false);
@@ -833,7 +858,7 @@ export default function App() {
       }
 
       if (msg.type === 'RUN_SPOTLIGHT') {
-        if (isPresentationMode || projectorOpen) {
+        if (isPresentationMode || localModalFlagsRef.current.projectorOpen) {
           setPresentationScreen('groups');
           setSpotlightTrigger((n) => n + 1);
         }
@@ -890,10 +915,6 @@ export default function App() {
     isPassBoardMode,
     isPresentationMode,
     isControllerMode,
-    projectorOpen,
-    fullScreenPassOpen,
-    checklistPresentationOpen,
-    timerPopoutOpen,
   ]);
 
   const effectiveTheme: ThemeId =
@@ -927,17 +948,47 @@ export default function App() {
     }
   }, [workspaceReady, appSettings.defaultTab]);
 
-  // Live 1s clock for Bell Schedule Dead Zones, Auto-Switching, and Overdue Pass Audio Alerts
-  useEffect(() => {
-    if (!workspaceReady) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [workspaceReady]);
-
   const bellEvaluation = useMemo(
     () => evaluateBellSchedule(nowMs, activeSection?.id, mergedSections, appSettings),
     [nowMs, activeSection?.id, mergedSections, appSettings]
   );
+
+  const hasStudentsOut = useMemo(
+    () => students.some((s) => s.outTimestamp > 0),
+    [students]
+  );
+  const needsFastClock =
+    bellEvaluation.deadZone.locked ||
+    (appSettings.overdueSoundEnabled && hasStudentsOut);
+  const hasBellScheduleTick = Boolean(
+    bellEvaluation.activeProfile && bellEvaluation.activeProfile.slots.length > 0
+  );
+
+  // Smart adaptive clock: 1s only during active Dead Zones or overdue-alert passes; otherwise minute-boundary aligned when bell schedule has slots
+  useEffect(() => {
+    if (!workspaceReady) return;
+    if (needsFastClock) {
+      const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+      return () => window.clearInterval(id);
+    }
+    let timeoutId: number | null = null;
+    let cancelled = false;
+    const scheduleNext = () => {
+      const delay = hasBellScheduleTick
+        ? Math.max(500, 60000 - (Date.now() % 60000) + 120)
+        : 30000;
+      timeoutId = window.setTimeout(() => {
+        if (cancelled) return;
+        setNowMs(Date.now());
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    };
+  }, [workspaceReady, needsFastClock, hasBellScheduleTick]);
 
   // Overdue pass subtle audio chime alert
   useEffect(() => {
@@ -1340,42 +1391,48 @@ export default function App() {
     });
   };
 
-  const handleSaveSectionRenames = async (
-    updates: Array<{ sectionId: string; name: string }>
+  const handleSaveSectionChanges = async (
+    updates: Array<{ sectionId: string; name: string; order: number }>
   ) => {
     const validUpdates = updates
-      .map((u) => ({
+      .map((u, idx) => ({
         sectionId: u.sectionId,
         name: u.name.trim().slice(0, LIMITS.SECTION_NAME_MAX),
+        order: Number.isFinite(u.order) ? Math.max(0, Math.round(u.order)) : idx,
       }))
       .filter((u) => u.name.length > 0);
     if (validUpdates.length === 0) return;
 
-    await Promise.all(
-      validUpdates.map((u) =>
-        applyOptimisticSectionUpdate(u.sectionId, { name: u.name }, () =>
-          renameSection(u.sectionId, u.name, teacherEmail)
-        )
-      )
-    );
-    showToast(
-      validUpdates.length === 1
-        ? `Class renamed to ${validUpdates[0].name}`
-        : `Updated ${validUpdates.length} class names`
-    );
+    await withSync(async () => {
+      await batchUpdateSectionsOrderAndNames(validUpdates, teacherEmail);
+      showToast(
+        validUpdates.length === 1
+          ? `Updated ${validUpdates[0].name}`
+          : 'Saved class period order & names'
+      );
+    });
+  };
+
+  const handleDeleteSectionById = async (sectionId: string) => {
+    if (mergedSections.length <= 1) {
+      showToast('Cannot delete the only class period!', 'error');
+      return;
+    }
+    const target = mergedSections.find((s) => s.id === sectionId);
+    const fallback = mergedSections.find((s) => s.id !== sectionId) || mergedSections[0];
+    const isDeletingActive = activeSection?.id === sectionId;
+    await withSync(async () => {
+      await deleteSection(sectionId, fallback.id, teacherEmail, isDeletingActive);
+      if (isDeletingActive) {
+        setSpotlightWinner(null);
+      }
+      showToast(target ? `Deleted ${target.name}` : 'Class period deleted');
+    });
   };
 
   const handleDeleteSection = async () => {
     if (!activeSection) return;
-    if (sections.length <= 1) {
-      showToast('Cannot delete the only class section!', 'error');
-      return;
-    }
-    const fallback = sections.find((s) => s.id !== activeSection.id) || sections[0];
-    await withSync(async () => {
-      await deleteSection(activeSection.id, fallback.id, teacherEmail);
-      showToast('Section deleted');
-    });
+    await handleDeleteSectionById(activeSection.id);
   };
 
   const handleSelectQuickSize = (size: number) => {
@@ -1610,16 +1667,18 @@ export default function App() {
 
   const handleRemoveStudentFromGroup = (groupId: string, studentId: string) => {
     if (!activeSection) return;
-    const nextGroups = activeSection.groups.map((g) =>
-      g.id === groupId
-        ? {
-            ...g,
-            studentIds: g.studentIds.filter((id) => id !== studentId),
-            lockedStudentIds: (g.lockedStudentIds || []).filter((id) => id !== studentId),
-          }
-        : g
-    );
-    void withSync(async () => {
+    const nextGroups = activeSection.groups.map((g) => {
+      if (g.id !== groupId) return g;
+      const nextRoles = g.roles ? { ...g.roles } : undefined;
+      if (nextRoles) delete nextRoles[studentId];
+      return {
+        ...g,
+        studentIds: g.studentIds.filter((id) => id !== studentId),
+        lockedStudentIds: (g.lockedStudentIds || []).filter((id) => id !== studentId),
+        ...(nextRoles ? { roles: nextRoles } : {}),
+      };
+    });
+    void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
     });
   };
@@ -1719,9 +1778,26 @@ export default function App() {
     profile: StudentProfileInput & { name: string; badgeCode: string }
   ) => {
     if (!activeSection) return;
+    const cleanName = profile.name.trim().slice(0, LIMITS.STUDENT_NAME_MAX);
     await withSync(async () => {
       await updateStudentProfile(activeSection.id, studentId, profile, teacherEmail);
-      showToast(`Saved student info for ${profile.name}`);
+      if (cleanName) {
+        setSpotlightWinner((prev) =>
+          prev?.studentId === studentId ? { ...prev, studentName: cleanName } : prev
+        );
+        setHistoryTarget((prev) =>
+          prev?.id === studentId
+            ? {
+                ...prev,
+                name: cleanName,
+                liveStudent: prev.liveStudent
+                  ? { ...prev.liveStudent, name: cleanName }
+                  : prev.liveStudent,
+              }
+            : prev
+        );
+      }
+      showToast(`Saved student info for ${cleanName || profile.name}`);
     });
   };
 
@@ -1949,8 +2025,8 @@ export default function App() {
 
   const handleCopyChecklistToAll = async (title: string, items: ChecklistItem[]) => {
     await withSync(async () => {
-      await applyChecklistToAllSections(sections, title, items, teacherEmail);
-      showToast(`Copied checklist to all ${sections.length} periods!`);
+      await applyChecklistToAllSections(mergedSections, title, items, teacherEmail);
+      showToast(`Copied checklist to all ${mergedSections.length} periods!`);
     });
   };
 
@@ -2837,6 +2913,7 @@ export default function App() {
 
         {activeTab === 'checklist' && (
           <ChecklistTab
+            key={activeSection?.id || 'none'}
             section={activeSection}
             sectionsCount={mergedSections.length}
             showChecklistSidebar={liveChecklistSidebar}
@@ -3138,7 +3215,8 @@ export default function App() {
         open={editClassesOpen}
         sections={mergedSections}
         activeSectionId={activeSection?.id || ''}
-        onSaveRenames={handleSaveSectionRenames}
+        onSaveSections={handleSaveSectionChanges}
+        onDeleteSection={handleDeleteSectionById}
         onClose={() => setEditClassesOpen(false)}
       />
 

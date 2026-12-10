@@ -14,6 +14,7 @@ interface ChecklistDisplayProps {
   mode: 'fullscreen' | 'sidebar';
   section: ClassSectionDoc | undefined;
   textScale?: number;
+  embedded?: boolean;
   onChangeTextScale?: (next: number) => void;
   onToggleItem?: (itemId: string) => void;
   onResetChecks?: () => void;
@@ -26,6 +27,7 @@ export const ChecklistDisplay: React.FC<ChecklistDisplayProps> = ({
   mode,
   section,
   textScale = 2,
+  embedded = false,
   onChangeTextScale,
   onToggleItem,
   onResetChecks,
@@ -182,19 +184,23 @@ export const ChecklistDisplay: React.FC<ChecklistDisplayProps> = ({
   return (
     <div className="w-full h-full flex-1 min-h-0 bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
       {/* Header */}
-      <header className="bg-slate-900 border-b border-slate-800 px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 shrink-0">
+      <header className="bg-slate-900 border-b border-slate-800 px-5 sm:px-8 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <ClipboardList className="w-7 h-7 text-amber-400 shrink-0" />
-            <h2 className="font-extrabold text-2xl sm:text-3xl lg:text-4xl text-white tracking-tight truncate">
+            <ClipboardList className="w-6 h-6 sm:w-7 sm:h-7 text-amber-400 shrink-0" />
+            <h2 className="font-extrabold text-xl sm:text-3xl lg:text-4xl text-white tracking-tight truncate">
               {title}
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm sm:text-base font-bold text-slate-300 mt-1">
-            <span className="text-amber-300 truncate">{section?.name || 'Class Period'}</span>
+          <div className="flex flex-wrap items-center gap-3 text-sm sm:text-base font-bold text-slate-300 mt-0.5">
+            {!embedded && (
+              <span className="text-amber-300 truncate">{section?.name || 'Class Period'}</span>
+            )}
             {totalCount > 0 && (
               <>
-                <span className="text-slate-600" aria-hidden="true">·</span>
+                {!embedded && (
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                )}
                 <span className="font-mono-tabular text-emerald-400">
                   {completedCount} of {totalCount} Completed
                 </span>

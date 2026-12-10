@@ -123,6 +123,15 @@ export const EditPassLogModal: React.FC<EditPassLogModalProps> = ({
     setPassesLeftAfter(Math.max(0, maxPasses - log.passesUsedAfter));
   }, [log, maxPasses]);
 
+  useEffect(() => {
+    if (!log) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [log, onClose]);
+
   if (!log) return null;
 
   const recalcDurationFromTimes = (
@@ -206,6 +215,9 @@ export const EditPassLogModal: React.FC<EditPassLogModalProps> = ({
     <div
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit Pass History Entry"
     >
       <form
         onSubmit={handleSubmit}
@@ -507,6 +519,15 @@ export const ClearHistoryModal: React.FC<ClearHistoryModalProps> = ({
 }) => {
   const [clearing, setClearing] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleClear = async (scope: string | 'ALL') => {
@@ -524,6 +545,9 @@ export const ClearHistoryModal: React.FC<ClearHistoryModalProps> = ({
     <div
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Clear Pass History"
     >
       <div
         onClick={(e) => e.stopPropagation()}
