@@ -3,6 +3,26 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Color Themes (override Tailwind CSS v4 tokens cleanly per data-theme) */
+:root,
+:root[data-theme="gold"] {
+  --color-slate-950: #050505;
+  --color-slate-900: #11100c;
+  --color-slate-800: #1d1a13;
+  --color-slate-700: #332c1d;
+  --color-slate-600: #574e38;
+  --color-slate-500: #877d66;
+  --color-slate-400: #b5ab94;
+  --color-slate-300: #dcd4c0;
+  --color-slate-200: #efe9da;
+  --color-slate-100: #faf6eb;
+  --color-amber-300: #fde047;
+  --color-amber-400: #facc15;
+  --color-amber-500: #eab308;
+  --color-amber-600: #ca8a04;
+  --color-amber-950: #291f04;
+  --color-yellow-300: #fef08a;
+}
+
 :root[data-theme="sapphire"] {
   --color-slate-950: #040a17;
   --color-slate-900: #0a1428;
@@ -89,14 +109,14 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--color-slate-900, #0f172a);
+  background: var(--color-slate-900, #11100c);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-slate-700, #334155);
+  background: var(--color-slate-700, #332c1d);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-slate-600, #475569);
+  background: var(--color-slate-600, #574e38);
 }
 
 /* Spotlight Glow Animation */
@@ -174,42 +194,42 @@
   /* Theme-invariant classroom group/table palette (unaffected by site data-theme tokens) */
   .group-dot-blue { background-color: #2563eb; }
   .group-border-blue { border-color: #3b82f6; }
-  .group-bg-blue { background-color: color-mix(in srgb, #172554 45%, #0f172a); }
+  .group-bg-blue { background-color: color-mix(in srgb, #172554 45%, #0a0907); }
   .group-text-blue { color: #60a5fa; }
 
   .group-dot-red { background-color: #e11d48; }
   .group-border-red { border-color: #f43f5e; }
-  .group-bg-red { background-color: color-mix(in srgb, #4c0519 45%, #0f172a); }
+  .group-bg-red { background-color: color-mix(in srgb, #4c0519 45%, #0a0907); }
   .group-text-red { color: #fb7185; }
 
   .group-dot-green { background-color: #059669; }
   .group-border-green { border-color: #10b981; }
-  .group-bg-green { background-color: color-mix(in srgb, #022c22 45%, #0f172a); }
+  .group-bg-green { background-color: color-mix(in srgb, #022c22 45%, #0a0907); }
   .group-text-green { color: #34d399; }
 
   .group-dot-yellow { background-color: #f59e0b; }
   .group-border-yellow { border-color: #fbbf24; }
-  .group-bg-yellow { background-color: color-mix(in srgb, #451a03 45%, #0f172a); }
+  .group-bg-yellow { background-color: color-mix(in srgb, #451a03 45%, #0a0907); }
   .group-text-yellow { color: #fcd34d; }
 
   .group-dot-purple { background-color: #9333ea; }
   .group-border-purple { border-color: #a855f7; }
-  .group-bg-purple { background-color: color-mix(in srgb, #3b0764 45%, #0f172a); }
+  .group-bg-purple { background-color: color-mix(in srgb, #3b0764 45%, #0a0907); }
   .group-text-purple { color: #c084fc; }
 
   .group-dot-orange { background-color: #f97316; }
   .group-border-orange { border-color: #fb923c; }
-  .group-bg-orange { background-color: color-mix(in srgb, #431407 45%, #0f172a); }
+  .group-bg-orange { background-color: color-mix(in srgb, #431407 45%, #0a0907); }
   .group-text-orange { color: #fb923c; }
 
   .group-dot-teal { background-color: #14b8a6; }
   .group-border-teal { border-color: #2dd4bf; }
-  .group-bg-teal { background-color: color-mix(in srgb, #042f2e 45%, #0f172a); }
+  .group-bg-teal { background-color: color-mix(in srgb, #042f2e 45%, #0a0907); }
   .group-text-teal { color: #2dd4bf; }
 
   .group-dot-pink { background-color: #ec4899; }
   .group-border-pink { border-color: #f472b6; }
-  .group-bg-pink { background-color: color-mix(in srgb, #500724 45%, #0f172a); }
+  .group-bg-pink { background-color: color-mix(in srgb, #500724 45%, #0a0907); }
   .group-text-pink { color: #f472b6; }
 }
 

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TIMER_STAGES, type TimerStageItem } from '../types/classroom';
 import { playProjectorChime } from '../components/ProjectorOverlay';
+import type { TimerSyncSnapshot } from '../lib/liveDisplaySync';
 
 interface UseClassroomTimerOptions {
   defaultTimerSeconds: number;
   timerSoundEnabled: boolean;
   timerStages: TimerStageItem[];
   onTimerFinished: (phaseTitle?: string) => void;
+  onLocalChange?: (snapshot: TimerSyncSnapshot) => void;
 }
 
 export interface ClassroomTimerControls {
@@ -33,6 +35,8 @@ export interface ClassroomTimerControls {
   switchTimerMode: (mode: 'single' | 'chained') => void;
   stepStage: (delta: number) => void;
   selectStage: (index: number) => void;
+  getSnapshot: () => TimerSyncSnapshot;
+  applyRemoteSnapshot: (snapshot: TimerSyncSnapshot) => void;
 }
 
 export function useClassroomTimer({
@@ -40,11 +44,12 @@ export function useClassroomTimer({
   timerSoundEnabled,
   timerStages,
   onTimerFinished,
+  onLocalChange,
 }: UseClassroomTimerOptions): ClassroomTimerControls {
   const safeDefault = Math.max(10, Math.floor(defaultTimerSeconds || 300));
   const stages = timerStages.length > 0 ? timerStages : DEFAULT_TIMER_STAGES;
 
-  const [showInlineTimer, setShowInlineTimer] = useState(false);
+  const [showInlineTimer, setShowInlineTimerState] = useState(false);
   const [timerMode, setTimerMode] = useState<'single' | 'chained'>('single');
   const [stageIndex, setStageIndex] = useState(0);
   const [secondsRemaining, setSecondsRemaining] = useState(safeDefault);
@@ -58,12 +63,54 @@ export function useClassroomTimer({
   const [timerCompleted, setTimerCompleted] = useState(false);
 
   const prevDefaultRef = useRef(safeDefault);
+  const onLocalChangeRef = useRef(onLocalChange);
+  onLocalChangeRef.current = onLocalChange;
   const activeStage = stages[Math.min(stageIndex, stages.length - 1)] || stages[0];
+
+  const latestRef = useRef<TimerSyncSnapshot>({
+    timerMode,
+    stageIndex,
+    secondsRemaining,
+    customDurationSeconds,
+    totalPhaseSeconds,
+    minInput,
+    secInput,
+    timerRunning,
+    timerCompleted,
+    showInlineTimer,
+    updatedAtMs: Date.now(),
+  });
+  latestRef.current = {
+    timerMode,
+    stageIndex,
+    secondsRemaining,
+    customDurationSeconds,
+    totalPhaseSeconds,
+    minInput,
+    secInput,
+    timerRunning,
+    timerCompleted,
+    showInlineTimer,
+    updatedAtMs: Date.now(),
+  };
+
+  const emitSnapshotPatch = useCallback((patch: Partial<TimerSyncSnapshot>) => {
+    const next: TimerSyncSnapshot = {
+      ...latestRef.current,
+      ...patch,
+      updatedAtMs: Date.now(),
+    };
+    latestRef.current = next;
+    onLocalChangeRef.current?.(next);
+  }, []);
 
   const syncInputsFromSeconds = useCallback((totalSecs: number) => {
     const safe = Math.max(0, Math.floor(totalSecs));
-    setMinInput(String(Math.floor(safe / 60)));
-    setSecInput(String(safe % 60).padStart(2, '0'));
+    const m = String(Math.floor(safe / 60));
+    const s = String(safe % 60).padStart(2, '0');
+    setMinInput(m);
+    setSecInput(s);
+    return { m, s };
   }, []);
 
   const parseTypedTotalSeconds = useCallback((mRaw: string, sRaw: string): number => {
@@ -147,58 +194,127 @@ export function useClassroomTimer({
     syncInputsFromSeconds,
   ]);
 
+  const setShowInlineTimer = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      setShowInlineTimerState((prev) => {
+        const next = typeof action === 'function' ? action(prev) : action;
+        emitSnapshotPatch({ showInlineTimer: next });
+        return next;
+      });
+    },
+    [emitSnapshotPatch]
+  );
+
   const setMinInputValue = useCallback(
     (raw: string) => {
       const cleaned = raw.replace(/\D/g, '').slice(0, 3);
       setMinInput(cleaned);
-      applyTypedTimerValues(cleaned, secInput, true);
+      const total = applyTypedTimerValues(cleaned, secInput, true);
+      emitSnapshotPatch({
+        minInput: cleaned,
+        secondsRemaining: total,
+        timerCompleted: false,
+        ...(total > 0 ? { customDurationSeconds: total, totalPhaseSeconds: total } : {}),
+      });
     },
-    [secInput, applyTypedTimerValues]
+    [secInput, applyTypedTimerValues, emitSnapshotPatch]
   );
 
   const setSecInputValue = useCallback(
     (raw: string) => {
       const cleaned = raw.replace(/\D/g, '').slice(0, 2);
       setSecInput(cleaned);
-      applyTypedTimerValues(minInput, cleaned, true);
+      const total = applyTypedTimerValues(minInput, cleaned, true);
+      emitSnapshotPatch({
+        secInput: cleaned,
+        secondsRemaining: total,
+        timerCompleted: false,
+        ...(total > 0 ? { customDurationSeconds: total, totalPhaseSeconds: total } : {}),
+      });
     },
-    [minInput, applyTypedTimerValues]
+    [minInput, applyTypedTimerValues, emitSnapshotPatch]
   );
 
   const blurTypedInputs = useCallback(() => {
     const total = applyTypedTimerValues(minInput, secInput, true);
-    syncInputsFromSeconds(total);
-  }, [minInput, secInput, applyTypedTimerValues, syncInputsFromSeconds]);
+    const { m, s } = syncInputsFromSeconds(total);
+    emitSnapshotPatch({
+      minInput: m,
+      secInput: s,
+      secondsRemaining: total,
+      timerCompleted: false,
+      ...(total > 0 ? { customDurationSeconds: total, totalPhaseSeconds: total } : {}),
+    });
+  }, [minInput, secInput, applyTypedTimerValues, syncInputsFromSeconds, emitSnapshotPatch]);
 
   const startPauseTimer = useCallback(() => {
-    setShowInlineTimer(true);
+    setShowInlineTimerState(true);
     setTimerCompleted(false);
     if (timerRunning) {
       setTimerRunning(false);
-      syncInputsFromSeconds(secondsRemaining);
+      const { m, s } = syncInputsFromSeconds(secondsRemaining);
+      emitSnapshotPatch({
+        showInlineTimer: true,
+        timerCompleted: false,
+        timerRunning: false,
+        secondsRemaining,
+        minInput: m,
+        secInput: s,
+      });
     } else if (timerMode === 'chained') {
       const dur = secondsRemaining > 0 ? secondsRemaining : activeStage.durationSeconds;
+      const nextTotal = secondsRemaining <= 0 ? activeStage.durationSeconds : totalPhaseSeconds;
       if (secondsRemaining <= 0) {
         setTotalPhaseSeconds(activeStage.durationSeconds);
       }
       setSecondsRemaining(dur);
-      syncInputsFromSeconds(dur);
+      const { m, s } = syncInputsFromSeconds(dur);
       setTimerRunning(true);
+      emitSnapshotPatch({
+        showInlineTimer: true,
+        timerCompleted: false,
+        timerRunning: true,
+        secondsRemaining: dur,
+        totalPhaseSeconds: nextTotal,
+        minInput: m,
+        secInput: s,
+      });
     } else {
       const total = applyTypedTimerValues(minInput, secInput, true);
       if (total <= 0) {
         const fallback = customDurationSeconds > 0 ? customDurationSeconds : safeDefault;
         setSecondsRemaining(fallback);
         setTotalPhaseSeconds(fallback);
-        syncInputsFromSeconds(fallback);
+        const { m, s } = syncInputsFromSeconds(fallback);
         setTimerRunning(true);
+        emitSnapshotPatch({
+          showInlineTimer: true,
+          timerCompleted: false,
+          timerRunning: true,
+          secondsRemaining: fallback,
+          totalPhaseSeconds: fallback,
+          minInput: m,
+          secInput: s,
+        });
         return;
       }
-      syncInputsFromSeconds(total);
-      if (total > totalPhaseSeconds || secondsRemaining <= 0) {
-        setTotalPhaseSeconds(total);
+      const { m, s } = syncInputsFromSeconds(total);
+      const nextTotal =
+        total > totalPhaseSeconds || secondsRemaining <= 0 ? total : totalPhaseSeconds;
+      if (nextTotal !== totalPhaseSeconds) {
+        setTotalPhaseSeconds(nextTotal);
       }
       setTimerRunning(true);
+      emitSnapshotPatch({
+        showInlineTimer: true,
+        timerCompleted: false,
+        timerRunning: true,
+        secondsRemaining: total,
+        totalPhaseSeconds: nextTotal,
+        customDurationSeconds: total,
+        minInput: m,
+        secInput: s,
+      });
     }
   }, [
     timerRunning,
@@ -212,6 +328,7 @@ export function useClassroomTimer({
     totalPhaseSeconds,
     syncInputsFromSeconds,
     applyTypedTimerValues,
+    emitSnapshotPatch,
   ]);
 
   const resetTimer = useCallback(() => {
@@ -225,25 +342,53 @@ export function useClassroomTimer({
         : safeDefault;
     setSecondsRemaining(resetTo);
     setTotalPhaseSeconds(resetTo);
-    syncInputsFromSeconds(resetTo);
-  }, [timerMode, activeStage, customDurationSeconds, safeDefault, syncInputsFromSeconds]);
+    const { m, s } = syncInputsFromSeconds(resetTo);
+    emitSnapshotPatch({
+      timerRunning: false,
+      timerCompleted: false,
+      secondsRemaining: resetTo,
+      totalPhaseSeconds: resetTo,
+      minInput: m,
+      secInput: s,
+    });
+  }, [
+    timerMode,
+    activeStage,
+    customDurationSeconds,
+    safeDefault,
+    syncInputsFromSeconds,
+    emitSnapshotPatch,
+  ]);
 
   const adjustSeconds = useCallback(
     (delta: number) => {
       setTimerCompleted(false);
       setSecondsRemaining((prev) => {
         const next = Math.max(0, Math.min(59999, prev + delta));
+        let nextCustom = customDurationSeconds;
+        let nextTotal = totalPhaseSeconds;
         if (!timerRunning && next > 0) {
+          nextCustom = next;
+          nextTotal = next;
           setCustomDurationSeconds(next);
           setTotalPhaseSeconds(next);
         } else if (next > totalPhaseSeconds) {
+          nextTotal = next;
           setTotalPhaseSeconds(next);
         }
-        syncInputsFromSeconds(next);
+        const { m, s } = syncInputsFromSeconds(next);
+        emitSnapshotPatch({
+          timerCompleted: false,
+          secondsRemaining: next,
+          customDurationSeconds: nextCustom,
+          totalPhaseSeconds: nextTotal,
+          minInput: m,
+          secInput: s,
+        });
         return next;
       });
     },
-    [timerRunning, totalPhaseSeconds, syncInputsFromSeconds]
+    [timerRunning, customDurationSeconds, totalPhaseSeconds, syncInputsFromSeconds, emitSnapshotPatch]
   );
 
   const applyPresetSeconds = useCallback(
@@ -255,9 +400,19 @@ export function useClassroomTimer({
       setCustomDurationSeconds(safe);
       setTotalPhaseSeconds(safe);
       setSecondsRemaining(safe);
-      syncInputsFromSeconds(safe);
+      const { m, s } = syncInputsFromSeconds(safe);
+      emitSnapshotPatch({
+        timerRunning: false,
+        timerMode: 'single',
+        timerCompleted: false,
+        customDurationSeconds: safe,
+        totalPhaseSeconds: safe,
+        secondsRemaining: safe,
+        minInput: m,
+        secInput: s,
+      });
     },
-    [syncInputsFromSeconds]
+    [syncInputsFromSeconds, emitSnapshotPatch]
   );
 
   const switchTimerMode = useCallback(
@@ -270,15 +425,34 @@ export function useClassroomTimer({
         const first = stages[0];
         setSecondsRemaining(first.durationSeconds);
         setTotalPhaseSeconds(first.durationSeconds);
-        syncInputsFromSeconds(first.durationSeconds);
+        const { m, s } = syncInputsFromSeconds(first.durationSeconds);
+        emitSnapshotPatch({
+          timerRunning: false,
+          timerCompleted: false,
+          timerMode: 'chained',
+          stageIndex: 0,
+          secondsRemaining: first.durationSeconds,
+          totalPhaseSeconds: first.durationSeconds,
+          minInput: m,
+          secInput: s,
+        });
       } else {
         const target = customDurationSeconds > 0 ? customDurationSeconds : safeDefault;
         setSecondsRemaining(target);
         setTotalPhaseSeconds(target);
-        syncInputsFromSeconds(target);
+        const { m, s } = syncInputsFromSeconds(target);
+        emitSnapshotPatch({
+          timerRunning: false,
+          timerCompleted: false,
+          timerMode: 'single',
+          secondsRemaining: target,
+          totalPhaseSeconds: target,
+          minInput: m,
+          secInput: s,
+        });
       }
     },
-    [stages, customDurationSeconds, safeDefault, syncInputsFromSeconds]
+    [stages, customDurationSeconds, safeDefault, syncInputsFromSeconds, emitSnapshotPatch]
   );
 
   const selectStage = useCallback(
@@ -291,9 +465,19 @@ export function useClassroomTimer({
       const st = stages[clamped];
       setSecondsRemaining(st.durationSeconds);
       setTotalPhaseSeconds(st.durationSeconds);
-      syncInputsFromSeconds(st.durationSeconds);
+      const { m, s } = syncInputsFromSeconds(st.durationSeconds);
+      emitSnapshotPatch({
+        timerRunning: false,
+        timerCompleted: false,
+        timerMode: 'chained',
+        stageIndex: clamped,
+        secondsRemaining: st.durationSeconds,
+        totalPhaseSeconds: st.durationSeconds,
+        minInput: m,
+        secInput: s,
+      });
     },
-    [stages, syncInputsFromSeconds]
+    [stages, syncInputsFromSeconds, emitSnapshotPatch]
   );
 
   const stepStage = useCallback(
@@ -302,6 +486,33 @@ export function useClassroomTimer({
     },
     [stageIndex, selectStage]
   );
+
+  const getSnapshot = useCallback((): TimerSyncSnapshot => ({ ...latestRef.current }), []);
+
+  const applyRemoteSnapshot = useCallback((snapshot: TimerSyncSnapshot) => {
+    const elapsedSinceSent = snapshot.timerRunning
+      ? Math.max(0, Math.floor((Date.now() - snapshot.updatedAtMs) / 1000))
+      : 0;
+    const adjustedSecs = Math.max(0, snapshot.secondsRemaining - elapsedSinceSent);
+    const stillRunning = snapshot.timerRunning && adjustedSecs > 0;
+    const completed = snapshot.timerCompleted || (snapshot.timerRunning && adjustedSecs <= 0);
+
+    setTimerMode(snapshot.timerMode);
+    setStageIndex(snapshot.stageIndex);
+    setCustomDurationSeconds(snapshot.customDurationSeconds);
+    setTotalPhaseSeconds(snapshot.totalPhaseSeconds);
+    setSecondsRemaining(adjustedSecs);
+    setTimerRunning(stillRunning);
+    setTimerCompleted(completed);
+    setShowInlineTimerState(snapshot.showInlineTimer);
+    if (elapsedSinceSent > 0) {
+      setMinInput(String(Math.floor(adjustedSecs / 60)));
+      setSecInput(String(adjustedSecs % 60).padStart(2, '0'));
+    } else {
+      setMinInput(snapshot.minInput);
+      setSecInput(snapshot.secInput);
+    }
+  }, []);
 
   const mins = Math.floor(secondsRemaining / 60);
   const secs = secondsRemaining % 60;
@@ -332,6 +543,8 @@ export function useClassroomTimer({
       switchTimerMode,
       stepStage,
       selectStage,
+      getSnapshot,
+      applyRemoteSnapshot,
     }),
     [
       timerMode,
@@ -346,6 +559,7 @@ export function useClassroomTimer({
       timerCompleted,
       showInlineTimer,
       formattedClock,
+      setShowInlineTimer,
       setMinInputValue,
       setSecInputValue,
       blurTypedInputs,
@@ -356,6 +570,8 @@ export function useClassroomTimer({
       switchTimerMode,
       stepStage,
       selectStage,
+      getSnapshot,
+      applyRemoteSnapshot,
     ]
   );
 }

@@ -23,9 +23,10 @@ interface PopoutTimerDisplayProps {
   sectionName?: string;
   timerSoundEnabled: boolean;
   standalone?: boolean;
+  embedded?: boolean;
   onFloatPip?: () => void;
   onOpenSettings?: () => void;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 const PRESETS = [
@@ -42,6 +43,7 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
   sectionName,
   timerSoundEnabled,
   standalone = false,
+  embedded = false,
   onFloatPip,
   onOpenSettings,
   onClose,
@@ -114,13 +116,17 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
   return (
     <div
       className={`bg-slate-950 text-slate-100 flex flex-col justify-between relative overflow-hidden ${
-        standalone ? 'min-h-screen p-4 sm:p-6' : 'w-full h-full p-4 sm:p-8'
+        embedded
+          ? 'w-full h-full flex-1 min-h-0 p-4 sm:p-6'
+          : standalone
+          ? 'min-h-screen p-4 sm:p-6'
+          : 'w-full h-full p-4 sm:p-8'
       }`}
     >
       {/* Animated Ambient Aurora */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 flex items-center justify-center`}
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
       >
         <div
           className={`w-[520px] h-[520px] rounded-full bg-gradient-to-tr ${auroraBgClass} blur-3xl ${
@@ -185,7 +191,7 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
             </button>
           </div>
 
-          {!standalone && onFloatPip && (
+          {!standalone && !embedded && onFloatPip && (
             <button
               type="button"
               onClick={onFloatPip}
@@ -207,14 +213,16 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-2 bg-rose-950/70 hover:bg-rose-900 text-rose-200 font-extrabold text-xs rounded-xl border border-rose-700/70 flex items-center gap-1 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-            Close
-          </button>
+          {!embedded && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-2 bg-rose-950/70 hover:bg-rose-900 text-rose-200 font-extrabold text-xs rounded-xl border border-rose-700/70 flex items-center gap-1 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              Close
+            </button>
+          )}
         </div>
       </div>
 
@@ -292,7 +300,7 @@ export const PopoutTimerDisplay: React.FC<PopoutTimerDisplayProps> = ({
               cx="160"
               cy="160"
               r={radius}
-              fill="rgba(2, 6, 23, 0.72)"
+              fill="rgba(5, 5, 5, 0.78)"
               stroke="currentColor"
               strokeWidth="16"
               className="text-slate-800/80"

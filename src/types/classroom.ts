@@ -45,10 +45,10 @@ export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: 'gold',
     name: 'Heights Tiger Gold',
-    subtitle: 'Classic Black & Gold',
-    bgHex: '#020617',
-    surfaceHex: '#0f172a',
-    accentHex: '#fbbf24',
+    subtitle: 'Obsidian Black & Varsity Gold',
+    bgHex: '#050505',
+    surfaceHex: '#11100c',
+    accentHex: '#facc15',
   },
   {
     id: 'sapphire',
@@ -92,7 +92,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
   },
 ];
 
-export type ActiveTab = 'groups' | 'roster' | 'passes' | 'referrals';
+export type ActiveTab = 'groups' | 'roster' | 'passes' | 'checklist' | 'referrals';
 
 export type AttendanceStatus = 'present' | 'absent' | 'tardy';
 
@@ -370,6 +370,12 @@ export interface StudentDoc {
   updatedAt?: unknown;
 }
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface ClassSectionDoc {
   id: string;
   workspaceId: string;
@@ -387,16 +393,52 @@ export interface ClassSectionDoc {
   spotlightCalledIds?: string[];
   spotlightDeckMode?: boolean;
   passStoplight?: PassStoplightStatus;
+  checklistTitle?: string;
+  checklistItems?: ChecklistItem[];
   createdBy: string;
   updatedBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
+export interface LiveDisplayTimerState {
+  timerMode: 'single' | 'chained';
+  stageIndex: number;
+  secondsRemaining: number;
+  customDurationSeconds: number;
+  totalPhaseSeconds: number;
+  timerRunning: boolean;
+  timerCompleted: boolean;
+  showInlineTimer: boolean;
+  updatedAtMs: number;
+}
+
+export interface LiveDisplaySpotlightWinner {
+  studentId?: string;
+  studentName: string;
+  groupName: string;
+}
+
+export interface LiveDisplayConfig {
+  screen: 'groups' | 'passes' | 'checklist' | 'timer';
+  projectorLayout: 'grid' | 'floorplan';
+  textScale: number;
+  showNoiseMeter: boolean;
+  showAbsentPanel: boolean;
+  fistOpen: boolean;
+  showChecklistSidebar?: boolean;
+  spotlightTriggerAt: number;
+  spotlightWinner: LiveDisplaySpotlightWinner | null;
+  updatedByTabId: string;
+  updatedAtMs: number;
+  timer?: LiveDisplayTimerState;
+}
+
 export interface WorkspaceDoc {
   id: string;
   activeSectionId: string;
   settings?: Partial<AppSettings>;
+  liveDisplay?: LiveDisplayConfig;
   createdBy: string;
   updatedBy: string;
   createdAt?: unknown;

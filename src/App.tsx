@@ -11,6 +11,7 @@ import {
 import {
   addStudent,
   adjustStudentPassCount,
+  applyChecklistToAllSections,
   applyDefaultGroupingToAllSections,
   applyFloorPlanToAllSections,
   batchApplyStudentProfiles,
@@ -37,6 +38,7 @@ import {
   subscribeWorkspace,
   toggleStudentAttendance,
   updatePassLogEntry,
+  updateSectionChecklist,
   updateSectionFloorPlan,
   updateSectionGroups,
   updateSectionPairRules,
@@ -46,6 +48,7 @@ import {
   updateSectionSpotlightDeck,
   updateStudentBadgeCode,
   updateStudentProfile,
+  updateWorkspaceLiveDisplay,
   updateWorkspaceSettings,
   type LegacyOrCloudBackupSection,
   type StudentProfileInput,
@@ -64,8 +67,10 @@ import {
   type ActiveTab,
   type AppSettings,
   type AttendanceStatus,
+  type ChecklistItem,
   type ClassSectionDoc,
   type FloorPlanLayout,
+  type LiveDisplayConfig,
   type PassAction,
   type PassDestination,
   type PassLogDoc,
@@ -80,6 +85,8 @@ import { HeaderBar } from './components/HeaderBar';
 import { ColorGroupsTab } from './components/ColorGroupsTab';
 import { ClassRosterTab } from './components/ClassRosterTab';
 import { HallPassesTab } from './components/HallPassesTab';
+import { ChecklistTab } from './components/ChecklistTab';
+import { ChecklistDisplay } from './components/ChecklistDisplay';
 import { PassMonitorBoard } from './components/PassMonitorBoard';
 import { FullScreenPassDisplay } from './components/FullScreenPassDisplay';
 import {
@@ -111,7 +118,18 @@ import {
 } from './components/PassHistoryModals';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { PopoutTimerDisplay } from './components/PopoutTimerDisplay';
-import { useClassroomTimer } from './hooks/useClassroomTimer';
+import { SmartboardPresentationView } from './components/SmartboardPresentationView';
+import { SmartboardRemoteBar } from './components/SmartboardRemoteBar';
+import { useClassroomTimer, type ClassroomTimerControls } from './hooks/useClassroomTimer';
+import {
+  createLiveSyncTransport,
+  createSyncTabId,
+  type LivePresentationState,
+  type LiveSyncMessage,
+  type SmartboardScreen,
+  type SyncPeerRole,
+  type TimerSyncSnapshot,
+} from './lib/liveDisplaySync';
 
 interface DocumentPictureInPictureApi {
   window: Window | null;
@@ -141,6 +159,7 @@ export default function App() {
       saved === 'groups' ||
       saved === 'roster' ||
       saved === 'passes' ||
+      saved === 'checklist' ||
       saved === 'referrals'
     ) {
       return saved;
@@ -166,6 +185,7 @@ export default function App() {
   const [editingLog, setEditingLog] = useState<PassLogDoc | null>(null);
   const [passBoardModalOpen, setPassBoardModalOpen] = useState(false);
   const [fullScreenPassOpen, setFullScreenPassOpen] = useState(false);
+  const [checklistPresentationOpen, setChecklistPresentationOpen] = useState(false);
   const [pipContainer, setPipContainer] = useState<HTMLElement | null>(null);
   const pipWindowRef = useRef<Window | null>(null);
   const [timerPopoutOpen, setTimerPopoutOpen] = useState(false);
@@ -208,10 +228,18 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const isPassBoardMode = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('view') === 'passboard';
+  const viewMode = useMemo(() => {
+    if (typeof window === 'undefined') return 'app';
+    const raw = new URLSearchParams(window.location.search).get('view');
+    if (raw === 'passboard' || raw === 'presentation' || raw === 'controller') {
+      return raw;
+    }
+    return 'app';
   }, []);
+
+  const isPassBoardMode = viewMode === 'passboard';
+  const isPresentationMode = viewMode === 'presentation';
+  const isControllerMode = viewMode === 'controller';
 
   const standaloneBoardUrl = useMemo(() => {
     if (typeof window === 'undefined') return '?view=passboard';
@@ -219,6 +247,66 @@ export default function App() {
     url.searchParams.set('view', 'passboard');
     return url.toString();
   }, []);
+
+  const presentationUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '?view=presentation';
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'presentation');
+    return url.toString();
+  }, []);
+
+  const controllerUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '?view=controller';
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'controller');
+    return url.toString();
+  }, []);
+
+  const fullAppUrl = useMemo(() => {
+    if (typeof window === 'undefined') return './';
+    const url = new URL(window.location.href);
+    url.searchParams.delete('view');
+    return url.toString();
+  }, []);
+
+  // Cross-tab Live Smartboard <-> Controller Sync State
+  const syncTabIdRef = useRef<string>(createSyncTabId());
+  const syncTransportRef = useRef<ReturnType<typeof createLiveSyncTransport> | null>(null);
+  const peersRef = useRef<
+    Map<string, { role: SyncPeerRole; activePresentation: boolean; lastSeen: number }>
+  >(new Map());
+  const [smartboardConnected, setSmartboardConnected] = useState(false);
+  const [controllerConnected, setControllerConnected] = useState(false);
+
+  const [presentationScreen, setPresentationScreen] = useState<SmartboardScreen>('groups');
+  const [liveProjectorLayout, setLiveProjectorLayout] = useState<'grid' | 'floorplan'>('grid');
+  const [liveChecklistSidebar, setLiveChecklistSidebar] = useState(false);
+  const [liveTextScale, setLiveTextScale] = useState<number>(() => {
+    if (typeof window === 'undefined') return 2;
+    const saved = Number(window.localStorage.getItem('tiger_projector_scale_v2'));
+    return Number.isFinite(saved) && saved >= 1 && saved <= 5 ? Math.round(saved) : 2;
+  });
+  const [liveNoiseMeter, setLiveNoiseMeter] = useState(false);
+  const [liveAbsentPanel, setLiveAbsentPanel] = useState(false);
+  const [liveFistOpen, setLiveFistOpen] = useState(false);
+
+  const lastAppliedLiveDisplayMsRef = useRef<number>(0);
+  const lastSpotlightTriggerAtRef = useRef<number>(0);
+  const lastRemoteTimerAtRef = useRef<number>(0);
+  const timerFirestoreTimeoutRef = useRef<number | null>(null);
+  const liveDisplayConfigRef = useRef<LiveDisplayConfig>({
+    screen: 'groups',
+    projectorLayout: 'grid',
+    showChecklistSidebar: false,
+    textScale: 2,
+    showNoiseMeter: false,
+    showAbsentPanel: false,
+    fistOpen: false,
+    spotlightTriggerAt: 0,
+    spotlightWinner: null,
+    updatedByTabId: syncTabIdRef.current,
+    updatedAtMs: 0,
+  });
 
   if (fatalError) {
     throw fatalError;
@@ -355,7 +443,12 @@ export default function App() {
       return;
     }
     const tab = workspace.settings.defaultTab as string | undefined;
-    const hasValidTab = tab === 'groups' || tab === 'roster' || tab === 'passes' || tab === 'referrals';
+    const hasValidTab =
+      tab === 'groups' ||
+      tab === 'roster' ||
+      tab === 'passes' ||
+      tab === 'checklist' ||
+      tab === 'referrals';
     if (workspace.settings.rolesOptInDefaulted === true && hasValidTab) {
       return;
     }
@@ -372,12 +465,436 @@ export default function App() {
     [showToast]
   );
 
+  const handleLocalTimerSync = useCallback(
+    (snapshot: TimerSyncSnapshot) => {
+      syncTransportRef.current?.post({
+        type: 'TIMER_SYNC',
+        tabId: syncTabIdRef.current,
+        timer: snapshot,
+        sentAt: Date.now(),
+      });
+      if (!workspaceReady || !teacherEmail || isPassBoardMode) return;
+      if (timerFirestoreTimeoutRef.current !== null) {
+        window.clearTimeout(timerFirestoreTimeoutRef.current);
+      }
+      timerFirestoreTimeoutRef.current = window.setTimeout(() => {
+        timerFirestoreTimeoutRef.current = null;
+        const now = Date.now();
+        const prev = liveDisplayConfigRef.current;
+        const nextPayload: LiveDisplayConfig = {
+          ...prev,
+          updatedByTabId: syncTabIdRef.current,
+          updatedAtMs: now,
+          timer: {
+            timerMode: snapshot.timerMode,
+            stageIndex: snapshot.stageIndex,
+            secondsRemaining: snapshot.secondsRemaining,
+            customDurationSeconds: snapshot.customDurationSeconds,
+            totalPhaseSeconds: snapshot.totalPhaseSeconds,
+            timerRunning: snapshot.timerRunning,
+            timerCompleted: snapshot.timerCompleted,
+            showInlineTimer: snapshot.showInlineTimer,
+            updatedAtMs: snapshot.updatedAtMs,
+          },
+        };
+        liveDisplayConfigRef.current = nextPayload;
+        lastAppliedLiveDisplayMsRef.current = now;
+        void updateWorkspaceLiveDisplay(nextPayload, teacherEmail).catch(() => {
+          // ignore background timer sync failure
+        });
+      }, 180);
+    },
+    [workspaceReady, teacherEmail, isPassBoardMode]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (timerFirestoreTimeoutRef.current !== null) {
+        window.clearTimeout(timerFirestoreTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const classroomTimer = useClassroomTimer({
     defaultTimerSeconds: appSettings.defaultTimerSeconds,
     timerSoundEnabled: appSettings.timerSoundEnabled,
     timerStages: appSettings.timerStages,
     onTimerFinished: handleTimerFinishedToast,
+    onLocalChange: handleLocalTimerSync,
   });
+
+  const classroomTimerRef = useRef<ClassroomTimerControls>(classroomTimer);
+  classroomTimerRef.current = classroomTimer;
+
+  const livePresentationSnapshotRef = useRef<LivePresentationState>({
+    screen: presentationScreen,
+    projectorLayout: liveProjectorLayout,
+    showChecklistSidebar: liveChecklistSidebar,
+    textScale: liveTextScale,
+    showNoiseMeter: liveNoiseMeter,
+    showAbsentPanel: liveAbsentPanel,
+    fistOpen: liveFistOpen,
+    spotlightWinner,
+    timerSnapshot: null,
+  });
+  livePresentationSnapshotRef.current = {
+    screen: fullScreenPassOpen
+      ? 'passes'
+      : checklistPresentationOpen
+      ? 'checklist'
+      : timerPopoutOpen
+      ? 'timer'
+      : presentationScreen,
+    projectorLayout: liveProjectorLayout,
+    showChecklistSidebar: liveChecklistSidebar,
+    textScale: liveTextScale,
+    showNoiseMeter: liveNoiseMeter,
+    showAbsentPanel: liveAbsentPanel,
+    fistOpen: liveFistOpen,
+    spotlightWinner,
+    timerSnapshot: null,
+  };
+
+  const isPresentationActiveHere =
+    isPresentationMode ||
+    projectorOpen ||
+    fullScreenPassOpen ||
+    checklistPresentationOpen ||
+    timerPopoutOpen;
+  const isPresentationActiveHereRef = useRef(isPresentationActiveHere);
+  isPresentationActiveHereRef.current = isPresentationActiveHere;
+
+  const broadcastStatePatch = useCallback((patch: Partial<LivePresentationState>) => {
+    syncTransportRef.current?.post({
+      type: 'STATE_PATCH',
+      tabId: syncTabIdRef.current,
+      patch,
+      sentAt: Date.now(),
+    });
+  }, []);
+
+  const persistLiveDisplay = useCallback(
+    (patch: Partial<LiveDisplayConfig>, transportPatch?: Partial<LivePresentationState>) => {
+      const now = Date.now();
+      const prev = liveDisplayConfigRef.current;
+      const merged: LiveDisplayConfig = {
+        ...prev,
+        ...patch,
+        updatedByTabId: syncTabIdRef.current,
+        updatedAtMs: now,
+      };
+      liveDisplayConfigRef.current = merged;
+      lastAppliedLiveDisplayMsRef.current = now;
+
+      const bcPatch: Partial<LivePresentationState> = transportPatch ?? {
+        ...(patch.screen !== undefined ? { screen: patch.screen } : {}),
+        ...(patch.projectorLayout !== undefined ? { projectorLayout: patch.projectorLayout } : {}),
+        ...(patch.showChecklistSidebar !== undefined
+          ? { showChecklistSidebar: patch.showChecklistSidebar }
+          : {}),
+        ...(patch.textScale !== undefined ? { textScale: patch.textScale } : {}),
+        ...(patch.showNoiseMeter !== undefined ? { showNoiseMeter: patch.showNoiseMeter } : {}),
+        ...(patch.showAbsentPanel !== undefined ? { showAbsentPanel: patch.showAbsentPanel } : {}),
+        ...(patch.fistOpen !== undefined ? { fistOpen: patch.fistOpen } : {}),
+        ...('spotlightWinner' in patch ? { spotlightWinner: patch.spotlightWinner ?? null } : {}),
+      };
+      if (Object.keys(bcPatch).length > 0) {
+        broadcastStatePatch(bcPatch);
+      }
+
+      if (workspaceReady && teacherEmail && !isPassBoardMode) {
+        void updateWorkspaceLiveDisplay(merged, teacherEmail).catch(() => {
+          // ignore transient sync error; local BroadcastChannel remains active
+        });
+      }
+    },
+    [broadcastStatePatch, workspaceReady, teacherEmail, isPassBoardMode]
+  );
+
+  // Sync Firestore workspace.liveDisplay -> Smartboard & Laptop Remote UI across devices/tabs
+  useEffect(() => {
+    if (!workspaceReady || isPassBoardMode) return;
+    const ld = workspace?.liveDisplay;
+    if (!ld) return;
+    if (ld.updatedByTabId === syncTabIdRef.current) return;
+    if (ld.updatedAtMs <= lastAppliedLiveDisplayMsRef.current) return;
+
+    lastAppliedLiveDisplayMsRef.current = ld.updatedAtMs;
+    liveDisplayConfigRef.current = ld;
+
+    setPresentationScreen(ld.screen);
+    if (
+      !isPresentationMode &&
+      (projectorOpen || fullScreenPassOpen || checklistPresentationOpen || timerPopoutOpen)
+    ) {
+      if (ld.screen === 'groups') {
+        setFullScreenPassOpen(false);
+        setChecklistPresentationOpen(false);
+        setTimerPopoutOpen(false);
+        setProjectorOpen(true);
+      } else if (ld.screen === 'passes') {
+        setProjectorOpen(false);
+        setChecklistPresentationOpen(false);
+        setTimerPopoutOpen(false);
+        setFullScreenPassOpen(true);
+      } else if (ld.screen === 'checklist') {
+        setProjectorOpen(false);
+        setFullScreenPassOpen(false);
+        setTimerPopoutOpen(false);
+        setChecklistPresentationOpen(true);
+      } else if (ld.screen === 'timer') {
+        setProjectorOpen(false);
+        setFullScreenPassOpen(false);
+        setChecklistPresentationOpen(false);
+        setTimerPopoutOpen(true);
+      }
+    }
+
+    setLiveProjectorLayout(ld.projectorLayout);
+    setLiveChecklistSidebar(Boolean(ld.showChecklistSidebar));
+    setLiveTextScale(ld.textScale);
+    try {
+      window.localStorage.setItem('tiger_projector_scale_v2', String(ld.textScale));
+    } catch {
+      // ignore
+    }
+    setLiveNoiseMeter(ld.showNoiseMeter);
+    setLiveAbsentPanel(ld.showAbsentPanel);
+    setLiveFistOpen(ld.fistOpen);
+    setSpotlightWinner(ld.spotlightWinner ?? null);
+
+    if (
+      ld.spotlightTriggerAt > 0 &&
+      ld.spotlightTriggerAt > lastSpotlightTriggerAtRef.current &&
+      Date.now() - ld.spotlightTriggerAt < 15000
+    ) {
+      lastSpotlightTriggerAtRef.current = ld.spotlightTriggerAt;
+      if (isPresentationMode || projectorOpen) {
+        setPresentationScreen('groups');
+        setSpotlightTrigger((n) => n + 1);
+      }
+    }
+
+    if (ld.timer && ld.timer.updatedAtMs > lastRemoteTimerAtRef.current) {
+      lastRemoteTimerAtRef.current = ld.timer.updatedAtMs;
+      const secs = ld.timer.secondsRemaining;
+      classroomTimerRef.current.applyRemoteSnapshot({
+        ...ld.timer,
+        minInput: String(Math.floor(secs / 60)),
+        secInput: String(secs % 60).padStart(2, '0'),
+      });
+    }
+  }, [
+    workspaceReady,
+    isPassBoardMode,
+    workspace?.liveDisplay,
+    isPresentationMode,
+    projectorOpen,
+    fullScreenPassOpen,
+    checklistPresentationOpen,
+    timerPopoutOpen,
+  ]);
+
+  // Initialize cross-tab BroadcastChannel sync & presence heartbeat
+  useEffect(() => {
+    if (!workspaceReady || isPassBoardMode) return;
+
+    const myRole: SyncPeerRole = isPresentationMode
+      ? 'presentation'
+      : isControllerMode
+      ? 'controller'
+      : 'workspace';
+
+    const recomputePeers = () => {
+      const cutoff = Date.now() - 6500;
+      let hasSmartboard = false;
+      let hasController = false;
+      for (const [id, info] of peersRef.current.entries()) {
+        if (info.lastSeen < cutoff) {
+          peersRef.current.delete(id);
+          continue;
+        }
+        if (info.role === 'presentation' || info.activePresentation) {
+          hasSmartboard = true;
+        }
+        if (info.role === 'controller' || info.role === 'workspace') {
+          hasController = true;
+        }
+      }
+      setSmartboardConnected(hasSmartboard);
+      setControllerConnected(hasController);
+    };
+
+    const transport = createLiveSyncTransport((msg: LiveSyncMessage) => {
+      if (msg.tabId === syncTabIdRef.current) return;
+
+      if (msg.type === 'HELLO') {
+        const wasKnown = peersRef.current.has(msg.tabId);
+        peersRef.current.set(msg.tabId, {
+          role: msg.role,
+          activePresentation: msg.activePresentation,
+          lastSeen: Date.now(),
+        });
+        recomputePeers();
+        if (!wasKnown && isPresentationActiveHereRef.current) {
+          transport.post({
+            type: 'STATE_PATCH',
+            tabId: syncTabIdRef.current,
+            patch: livePresentationSnapshotRef.current,
+            sentAt: Date.now(),
+          });
+          transport.post({
+            type: 'TIMER_SYNC',
+            tabId: syncTabIdRef.current,
+            timer: classroomTimerRef.current.getSnapshot(),
+            sentAt: Date.now(),
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'BYE') {
+        peersRef.current.delete(msg.tabId);
+        recomputePeers();
+        return;
+      }
+
+      if (msg.type === 'REQUEST_STATE') {
+        if (isPresentationActiveHereRef.current) {
+          transport.post({
+            type: 'STATE_PATCH',
+            tabId: syncTabIdRef.current,
+            patch: livePresentationSnapshotRef.current,
+            sentAt: Date.now(),
+          });
+          transport.post({
+            type: 'TIMER_SYNC',
+            tabId: syncTabIdRef.current,
+            timer: classroomTimerRef.current.getSnapshot(),
+            sentAt: Date.now(),
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'STATE_PATCH') {
+        const p = msg.patch;
+        if (p.screen !== undefined) {
+          setPresentationScreen(p.screen);
+          if (
+            !isPresentationMode &&
+            (projectorOpen || fullScreenPassOpen || checklistPresentationOpen || timerPopoutOpen)
+          ) {
+            if (p.screen === 'groups') {
+              setFullScreenPassOpen(false);
+              setChecklistPresentationOpen(false);
+              setTimerPopoutOpen(false);
+              setProjectorOpen(true);
+            } else if (p.screen === 'passes') {
+              setProjectorOpen(false);
+              setChecklistPresentationOpen(false);
+              setTimerPopoutOpen(false);
+              setFullScreenPassOpen(true);
+            } else if (p.screen === 'checklist') {
+              setProjectorOpen(false);
+              setFullScreenPassOpen(false);
+              setTimerPopoutOpen(false);
+              setChecklistPresentationOpen(true);
+            } else if (p.screen === 'timer') {
+              setProjectorOpen(false);
+              setFullScreenPassOpen(false);
+              setChecklistPresentationOpen(false);
+              setTimerPopoutOpen(true);
+            }
+          }
+        }
+        if (p.projectorLayout !== undefined) setLiveProjectorLayout(p.projectorLayout);
+        if (p.showChecklistSidebar !== undefined) setLiveChecklistSidebar(p.showChecklistSidebar);
+        if (p.textScale !== undefined) {
+          setLiveTextScale(p.textScale);
+          try {
+            window.localStorage.setItem('tiger_projector_scale_v2', String(p.textScale));
+          } catch {
+            // ignore
+          }
+        }
+        if (p.showNoiseMeter !== undefined) setLiveNoiseMeter(p.showNoiseMeter);
+        if (p.showAbsentPanel !== undefined) setLiveAbsentPanel(p.showAbsentPanel);
+        if (p.fistOpen !== undefined) setLiveFistOpen(p.fistOpen);
+        if ('spotlightWinner' in p) {
+          setSpotlightWinner(p.spotlightWinner ?? null);
+        }
+        return;
+      }
+
+      if (msg.type === 'TIMER_SYNC') {
+        classroomTimerRef.current.applyRemoteSnapshot(msg.timer);
+        return;
+      }
+
+      if (msg.type === 'RUN_SPOTLIGHT') {
+        if (isPresentationMode || projectorOpen) {
+          setPresentationScreen('groups');
+          setSpotlightTrigger((n) => n + 1);
+        }
+        return;
+      }
+
+      if (msg.type === 'TRIGGER_FIST') {
+        setLiveFistOpen(msg.open);
+      }
+    });
+
+    syncTransportRef.current = transport;
+
+    const sendHello = () => {
+      transport.post({
+        type: 'HELLO',
+        tabId: syncTabIdRef.current,
+        role: myRole,
+        activePresentation: isPresentationActiveHereRef.current,
+        sentAt: Date.now(),
+      });
+    };
+
+    sendHello();
+    transport.post({
+      type: 'REQUEST_STATE',
+      tabId: syncTabIdRef.current,
+      sentAt: Date.now(),
+    });
+
+    const heartbeatId = window.setInterval(() => {
+      sendHello();
+      recomputePeers();
+    }, 2000);
+
+    const handleBeforeUnload = () => {
+      transport.post({
+        type: 'BYE',
+        tabId: syncTabIdRef.current,
+        sentAt: Date.now(),
+      });
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.clearInterval(heartbeatId);
+      handleBeforeUnload();
+      transport.close();
+      syncTransportRef.current = null;
+    };
+  }, [
+    workspaceReady,
+    isPassBoardMode,
+    isPresentationMode,
+    isControllerMode,
+    projectorOpen,
+    fullScreenPassOpen,
+    checklistPresentationOpen,
+    timerPopoutOpen,
+  ]);
 
   const effectiveTheme: ThemeId =
     previewTheme ?? (workspaceReady ? appSettings.theme : cachedTheme);
@@ -567,7 +1084,8 @@ export default function App() {
       Boolean(quickMoveTarget) ||
       projectorRulesOpen ||
       passBoardModalOpen ||
-      fullScreenPassOpen;
+      fullScreenPassOpen ||
+      checklistPresentationOpen;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -579,6 +1097,14 @@ export default function App() {
         tag === 'SELECT' ||
         target?.isContentEditable
       ) {
+        return;
+      }
+
+      if (checklistPresentationOpen) {
+        if (e.key === 'Escape' && !document.fullscreenElement) {
+          e.preventDefault();
+          setChecklistPresentationOpen(false);
+        }
         return;
       }
 
@@ -663,6 +1189,7 @@ export default function App() {
     projectorRulesOpen,
     passBoardModalOpen,
     fullScreenPassOpen,
+    checklistPresentationOpen,
     timerPopoutOpen,
   ]);
 
@@ -1411,6 +1938,40 @@ export default function App() {
     });
   };
 
+  const handleSaveChecklist = async (
+    sectionId: string,
+    patch: { checklistTitle?: string; checklistItems?: ChecklistItem[] }
+  ) => {
+    await applyOptimisticSectionUpdate(sectionId, patch, async () => {
+      await updateSectionChecklist(sectionId, patch, teacherEmail);
+    });
+  };
+
+  const handleCopyChecklistToAll = async (title: string, items: ChecklistItem[]) => {
+    await withSync(async () => {
+      await applyChecklistToAllSections(sections, title, items, teacherEmail);
+      showToast(`Copied checklist to all ${sections.length} periods!`);
+    });
+  };
+
+  const handleToggleChecklistItem = async (itemId: string) => {
+    if (!activeSection) return;
+    const currentItems = activeSection.checklistItems || [];
+    const nextItems = currentItems.map((it) =>
+      it.id === itemId ? { ...it, done: !it.done } : it
+    );
+    await handleSaveChecklist(activeSection.id, { checklistItems: nextItems });
+  };
+
+  const handleResetChecklistChecks = async () => {
+    if (!activeSection) return;
+    const currentItems = activeSection.checklistItems || [];
+    if (currentItems.every((it) => !it.done)) return;
+    const nextItems = currentItems.map((it) => ({ ...it, done: false }));
+    await handleSaveChecklist(activeSection.id, { checklistItems: nextItems });
+    showToast('Reset checklist checks for class');
+  };
+
   const handleOpenSpotlight = () => {
     if (!activeSection) return;
     const studentMap = new Map(students.map((s) => [s.id, s]));
@@ -1611,7 +2172,8 @@ export default function App() {
     onRestorePresentStudent: handleRestorePresentStudent,
     onSpotlightWinnerToast: (winner: SpotlightWinnerInfo | null) => {
       setSpotlightWinner(winner);
-      if (winner && !projectorOpen) {
+      persistLiveDisplay({ spotlightWinner: winner }, { spotlightWinner: winner });
+      if (winner && !projectorOpen && !isPresentationMode) {
         showToast(`Spotlight: ${winner.studentName}!`);
       }
     },
@@ -1853,6 +2415,241 @@ export default function App() {
     );
   }
 
+  const handleRemoteSetScreen = (nextScreen: SmartboardScreen, nextLayout?: 'grid' | 'floorplan') => {
+    setPresentationScreen(nextScreen);
+    if (nextLayout) {
+      setLiveProjectorLayout(nextLayout);
+    }
+    persistLiveDisplay({
+      screen: nextScreen,
+      ...(nextLayout ? { projectorLayout: nextLayout } : {}),
+    });
+    const screenLabel =
+      nextScreen === 'passes'
+        ? 'Bathroom Passes'
+        : nextScreen === 'checklist'
+        ? 'Daily Checklist'
+        : nextScreen === 'timer'
+        ? 'Big Timer'
+        : nextLayout === 'floorplan'
+        ? 'Room Map'
+        : 'Groups';
+    showToast(`Smartboard → ${screenLabel}`);
+  };
+
+  const handleToggleChecklistSidebar = () => {
+    const next = !liveChecklistSidebar;
+    setLiveChecklistSidebar(next);
+    if (next && (presentationScreen === 'checklist' || presentationScreen === 'timer')) {
+      setPresentationScreen('groups');
+      persistLiveDisplay({ screen: 'groups', showChecklistSidebar: true });
+      showToast('Smartboard → Groups + Checklist');
+    } else {
+      persistLiveDisplay({ showChecklistSidebar: next });
+      showToast(
+        next ? 'Checklist shown beside Smartboard view' : 'Checklist sidebar hidden'
+      );
+    }
+  };
+
+  const handleRemoteSpotlight = () => {
+    if (!activeSection) return;
+    const studentMap = new Map(students.map((s) => [s.id, s]));
+    const assignedCount = (activeSection.groups || []).reduce(
+      (sum, g) => sum + g.studentIds.filter((sid) => studentMap.has(sid)).length,
+      0
+    );
+    if (assignedCount === 0) {
+      showToast('Generate groups first before picking a student!', 'error');
+      return;
+    }
+    const triggerAt = Date.now();
+    lastSpotlightTriggerAtRef.current = triggerAt;
+    setPresentationScreen('groups');
+    persistLiveDisplay({
+      screen: 'groups',
+      spotlightTriggerAt: triggerAt,
+    });
+    syncTransportRef.current?.post({
+      type: 'RUN_SPOTLIGHT',
+      tabId: syncTabIdRef.current,
+      triggerId: triggerAt,
+      sentAt: triggerAt,
+    });
+    if (projectorOpen) {
+      setSpotlightTrigger((n) => n + 1);
+    } else if (!smartboardConnected) {
+      showToast('Spotlight sent to Smartboard');
+    }
+  };
+
+  if (isPresentationMode) {
+    return (
+      <>
+        <SmartboardPresentationView
+          screen={presentationScreen}
+          onChangeScreen={(next) => {
+            setPresentationScreen(next);
+            persistLiveDisplay({ screen: next });
+          }}
+          showChecklistSidebar={liveChecklistSidebar}
+          onChangeChecklistSidebar={(next) => {
+            setLiveChecklistSidebar(next);
+            persistLiveDisplay({ showChecklistSidebar: next });
+          }}
+          onToggleChecklistItem={(id) => void handleToggleChecklistItem(id)}
+          onResetChecklistChecks={() => void handleResetChecklistChecks()}
+          controllerConnected={controllerConnected}
+          controllerUrl={controllerUrl}
+          fullAppUrl={fullAppUrl}
+          section={activeSection}
+          students={students}
+          spotlightWinner={spotlightWinner}
+          spotlightTrigger={spotlightTrigger}
+          timerToggleTrigger={timerToggleTrigger}
+          fistToFiveTrigger={fistToFiveTrigger}
+          timerSoundEnabled={appSettings.timerSoundEnabled}
+          timer={classroomTimer}
+          projectorLayout={liveProjectorLayout}
+          onChangeProjectorLayout={(next) => {
+            setLiveProjectorLayout(next);
+            persistLiveDisplay({ projectorLayout: next });
+          }}
+          textScale={liveTextScale}
+          onChangeTextScale={(next) => {
+            setLiveTextScale(next);
+            persistLiveDisplay({ textScale: next });
+          }}
+          showNoiseMeter={liveNoiseMeter}
+          onChangeNoiseMeter={(next) => {
+            setLiveNoiseMeter(next);
+            persistLiveDisplay({ showNoiseMeter: next });
+          }}
+          showAbsentPanel={liveAbsentPanel}
+          onChangeAbsentPanel={(next) => {
+            setLiveAbsentPanel(next);
+            persistLiveDisplay({ showAbsentPanel: next });
+          }}
+          fistOpen={liveFistOpen}
+          onChangeFistOpen={(next) => {
+            setLiveFistOpen(next);
+            persistLiveDisplay({ fistOpen: next });
+          }}
+          maxPasses={appSettings.maxQuarterPasses}
+          maxConcurrentPasses={appSettings.maxConcurrentPasses}
+          warnPassAlertMinutes={appSettings.warnPassAlertMinutes}
+          longPassAlertMinutes={appSettings.longPassAlertMinutes}
+          exemptDestinations={appSettings.exemptDestinations}
+          deadZone={bellEvaluation.deadZone}
+          onSpotlightWinner={stableProjectorHandlers.onSpotlightWinner}
+          onUpdateSpotlightDeck={stableProjectorHandlers.onUpdateSpotlightDeck}
+          onNotifyError={stableProjectorHandlers.onNotifyError}
+          onOpenGroupRules={stableProjectorHandlers.onOpenGroupRules}
+          onOpenSettings={stableProjectorHandlers.onOpenSettings}
+          onOpenShortcuts={stableProjectorHandlers.onOpenShortcuts}
+          onReshuffle={stableProjectorHandlers.onReshuffle}
+          onRotateRoles={stableProjectorHandlers.onRotateRoles}
+          onClearRoles={stableProjectorHandlers.onClearRoles}
+          onRemoveStudentRole={stableProjectorHandlers.onRemoveStudentRole}
+          onToggleLockStudent={stableProjectorHandlers.onToggleLockStudent}
+          onAdjustGroupPoints={stableProjectorHandlers.onAdjustGroupPoints}
+          onSaveFloorPlan={stableProjectorHandlers.onSaveFloorPlan}
+          onMoveStudent={stableProjectorHandlers.onMoveStudent}
+          onOpenQuickMove={stableProjectorHandlers.onOpenQuickMove}
+          onRemoveAbsentFromGroups={stableProjectorHandlers.onRemoveAbsentFromGroups}
+          onRestorePresentStudent={stableProjectorHandlers.onRestorePresentStudent}
+          onUpdatePassStoplight={handleUpdatePassStoplight}
+          onUpdateMaxConcurrentPasses={handleUpdateMaxConcurrentPasses}
+          onIssuePass={handleIssuePass}
+          onReturnStudent={handleReturnStudent}
+          onAddToQueue={handleAddToQueue}
+          onRemoveFromQueue={handleRemoveFromQueue}
+          onMoveQueueUp={handleMoveQueueUp}
+        />
+
+        <ProjectorRulesModal
+          open={projectorRulesOpen}
+          section={activeSection}
+          autoRotateRoles={appSettings.autoRotateRoles}
+          onSelectQuickSize={handleSelectQuickSize}
+          onSelectQuickCount={handleSelectQuickCount}
+          onToggleForceCount={handleToggleForceCount}
+          onToggleAutoRotateRoles={handleToggleAutoRotateRoles}
+          onReshuffleAndClose={() => {
+            handleGenerateGroups();
+            setProjectorRulesOpen(false);
+          }}
+          onClose={() => setProjectorRulesOpen(false)}
+        />
+
+        <QuickMoveModal
+          target={quickMoveTarget}
+          section={activeSection}
+          students={students}
+          onExecuteMove={(toGroupId) => {
+            if (quickMoveTarget) {
+              handleMoveStudent(
+                quickMoveTarget.studentId,
+                quickMoveTarget.currentGroupId,
+                toGroupId
+              );
+            }
+            setQuickMoveTarget(null);
+          }}
+          onClose={() => setQuickMoveTarget(null)}
+        />
+
+        <SettingsModal
+          open={settingsOpen}
+          initialSubTab={settingsInitialSubTab}
+          settings={appSettings}
+          sections={mergedSections}
+          sectionsCount={mergedSections.length}
+          activeSection={activeSection}
+          students={students}
+          activeSectionName={activeSection?.name}
+          onPreviewTheme={(theme) =>
+            setPreviewTheme(theme === appSettings.theme ? null : theme)
+          }
+          onSave={handleSaveSettings}
+          onApplyGroupingToAllSections={handleApplyGroupingDefaultsToAll}
+          onSelectQuickSize={handleSelectQuickSize}
+          onSelectQuickCount={handleSelectQuickCount}
+          onToggleForceCount={handleToggleForceCount}
+          onToggleAutoRotateRoles={handleToggleAutoRotateRoles}
+          onToggleAvoidRecentPairs={handleToggleAvoidRecentPairs}
+          onUpdatePairRules={handleUpdatePairRules}
+          onGenerateGroups={handleGenerateGroups}
+          onRenameSection={handleRenameSection}
+          onOpenEditClasses={() => setEditClassesOpen(true)}
+          onDeleteSection={handleDeleteSection}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
+          onClose={() => {
+            setPreviewTheme(null);
+            setSettingsOpen(false);
+          }}
+        />
+
+        <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+        <div className="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto px-4 py-2.5 rounded-xl font-bold text-xs shadow-2xl flex items-center gap-2 ${
+                toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-amber-400 text-black'
+              }`}
+            >
+              <span>{toast.type === 'error' ? '⚠️' : '✅'}</span>
+              <span>{toast.message}</span>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
       <HeaderBar
@@ -1863,6 +2660,9 @@ export default function App() {
         activeTab={activeTab}
         currentlyOutCount={currentlyOutCount}
         currentBellSlotLabel={bellEvaluation.currentSlotLabel}
+        presentationUrl={presentationUrl}
+        controllerUrl={controllerUrl}
+        isControllerMode={isControllerMode}
         onSwitchSection={handleSwitchSection}
         onOpenAddSection={() => setAddSectionOpen(true)}
         onOpenEditSections={() => setEditClassesOpen(true)}
@@ -1874,6 +2674,56 @@ export default function App() {
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onSignOut={() => void signOutTeacher()}
         onSwitchTab={handleTabChange}
+      />
+
+      <SmartboardRemoteBar
+        smartboardConnected={smartboardConnected}
+        presentationUrl={presentationUrl}
+        screen={presentationScreen}
+        projectorLayout={liveProjectorLayout}
+        showChecklistSidebar={liveChecklistSidebar}
+        textScale={liveTextScale}
+        showNoiseMeter={liveNoiseMeter}
+        fistOpen={liveFistOpen}
+        spotlightWinner={spotlightWinner}
+        timer={classroomTimer}
+        onSetSmartboardScreen={handleRemoteSetScreen}
+        onToggleChecklistSidebar={handleToggleChecklistSidebar}
+        onRunRemoteSpotlight={handleRemoteSpotlight}
+        onClearSpotlightWinner={() => {
+          setSpotlightWinner(null);
+          persistLiveDisplay({ spotlightWinner: null });
+        }}
+        onToggleFist={() => {
+          const next = !liveFistOpen;
+          setLiveFistOpen(next);
+          if (next) {
+            setPresentationScreen('groups');
+            persistLiveDisplay({ screen: 'groups', fistOpen: true });
+          } else {
+            persistLiveDisplay({ fistOpen: false });
+          }
+        }}
+        onToggleNoiseMeter={() => {
+          const next = !liveNoiseMeter;
+          setLiveNoiseMeter(next);
+          if (next) {
+            setPresentationScreen('groups');
+            persistLiveDisplay({ screen: 'groups', showNoiseMeter: true });
+          } else {
+            persistLiveDisplay({ showNoiseMeter: false });
+          }
+        }}
+        onAdjustTextScale={(delta) => {
+          const next = Math.max(1, Math.min(5, liveTextScale + delta));
+          setLiveTextScale(next);
+          try {
+            window.localStorage.setItem('tiger_projector_scale_v2', String(next));
+          } catch {
+            // ignore
+          }
+          persistLiveDisplay({ textScale: next });
+        }}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
@@ -1985,6 +2835,19 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'checklist' && (
+          <ChecklistTab
+            section={activeSection}
+            sectionsCount={mergedSections.length}
+            showChecklistSidebar={liveChecklistSidebar}
+            onSaveChecklist={handleSaveChecklist}
+            onCopyChecklistToAll={handleCopyChecklistToAll}
+            onPresentOnSmartboard={() => handleRemoteSetScreen('checklist')}
+            onOpenLocalPresentation={() => setChecklistPresentationOpen(true)}
+            onToggleChecklistSidebar={handleToggleChecklistSidebar}
+          />
+        )}
+
         {activeTab === 'referrals' && (
           <ReferralsTab
             initialContext={referralTabContext}
@@ -2010,6 +2873,49 @@ export default function App() {
         fistToFiveTrigger={fistToFiveTrigger}
         timerSoundEnabled={appSettings.timerSoundEnabled}
         timer={classroomTimer}
+        controllerUrl={controllerUrl}
+        checklistSidebar={
+          liveChecklistSidebar ? (
+            <ChecklistDisplay
+              mode="sidebar"
+              section={activeSection}
+              onToggleItem={(id) => void handleToggleChecklistItem(id)}
+              onExpandFullScreen={() => {
+                setProjectorOpen(false);
+                setChecklistPresentationOpen(true);
+              }}
+              onClose={() => {
+                setLiveChecklistSidebar(false);
+                persistLiveDisplay({ showChecklistSidebar: false });
+              }}
+            />
+          ) : undefined
+        }
+        controlledLayout={liveProjectorLayout}
+        onChangeLayout={(next) => {
+          setLiveProjectorLayout(next);
+          persistLiveDisplay({ projectorLayout: next });
+        }}
+        controlledTextScale={liveTextScale}
+        onChangeTextScale={(next) => {
+          setLiveTextScale(next);
+          persistLiveDisplay({ textScale: next });
+        }}
+        controlledNoiseMeter={liveNoiseMeter}
+        onChangeNoiseMeter={(next) => {
+          setLiveNoiseMeter(next);
+          persistLiveDisplay({ showNoiseMeter: next });
+        }}
+        controlledAbsentPanel={liveAbsentPanel}
+        onChangeAbsentPanel={(next) => {
+          setLiveAbsentPanel(next);
+          persistLiveDisplay({ showAbsentPanel: next });
+        }}
+        controlledFistOpen={liveFistOpen}
+        onChangeFistOpen={(next) => {
+          setLiveFistOpen(next);
+          persistLiveDisplay({ fistOpen: next });
+        }}
         onOpenPopoutTimer={stableProjectorHandlers.onOpenPopoutTimer}
         onSpotlightWinner={stableProjectorHandlers.onSpotlightWinner}
         onUpdateSpotlightDeck={stableProjectorHandlers.onUpdateSpotlightDeck}
@@ -2160,6 +3066,24 @@ export default function App() {
         longPassAlertMinutes={appSettings.longPassAlertMinutes}
         exemptDestinations={appSettings.exemptDestinations}
         deadZone={bellEvaluation.deadZone}
+        controllerUrl={controllerUrl}
+        checklistSidebar={
+          liveChecklistSidebar ? (
+            <ChecklistDisplay
+              mode="sidebar"
+              section={activeSection}
+              onToggleItem={(id) => void handleToggleChecklistItem(id)}
+              onExpandFullScreen={() => {
+                setFullScreenPassOpen(false);
+                setChecklistPresentationOpen(true);
+              }}
+              onClose={() => {
+                setLiveChecklistSidebar(false);
+                persistLiveDisplay({ showChecklistSidebar: false });
+              }}
+            />
+          ) : undefined
+        }
         onUpdatePassStoplight={handleUpdatePassStoplight}
         onUpdateMaxConcurrentPasses={handleUpdateMaxConcurrentPasses}
         onIssuePass={handleIssuePass}
@@ -2169,6 +3093,25 @@ export default function App() {
         onMoveQueueUp={handleMoveQueueUp}
         onClose={() => setFullScreenPassOpen(false)}
       />
+
+      {/* Full Screen Daily Checklist Presentation Overlay */}
+      {checklistPresentationOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col overflow-hidden">
+          <ChecklistDisplay
+            mode="fullscreen"
+            section={activeSection}
+            textScale={liveTextScale}
+            onChangeTextScale={(next) => {
+              setLiveTextScale(next);
+              persistLiveDisplay({ textScale: next });
+            }}
+            onToggleItem={(id) => void handleToggleChecklistItem(id)}
+            onResetChecks={() => void handleResetChecklistChecks()}
+            showInlineExit
+            onClose={() => setChecklistPresentationOpen(false)}
+          />
+        </div>
+      )}
 
       <ProjectorRulesModal
         open={projectorRulesOpen}

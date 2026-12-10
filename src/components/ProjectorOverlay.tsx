@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   Hand,
   Keyboard,
   Layers,
@@ -55,6 +56,19 @@ interface ProjectorOverlayProps {
   fistToFiveTrigger?: number;
   timerSoundEnabled?: boolean;
   timer: ClassroomTimerControls;
+  embedded?: boolean;
+  checklistSidebar?: React.ReactNode;
+  controllerUrl?: string;
+  controlledLayout?: 'grid' | 'floorplan';
+  onChangeLayout?: (layout: 'grid' | 'floorplan') => void;
+  controlledTextScale?: number;
+  onChangeTextScale?: (scale: number) => void;
+  controlledNoiseMeter?: boolean;
+  onChangeNoiseMeter?: (open: boolean) => void;
+  controlledAbsentPanel?: boolean;
+  onChangeAbsentPanel?: (open: boolean) => void;
+  controlledFistOpen?: boolean;
+  onChangeFistOpen?: (open: boolean) => void;
   onOpenPopoutTimer: () => void;
   onSpotlightWinner: (winner: SpotlightWinnerInfo | null) => void;
   onUpdateSpotlightDeck: (patch: {
@@ -62,7 +76,7 @@ interface ProjectorOverlayProps {
     spotlightDeckMode?: boolean;
   }) => Promise<void> | void;
   onNotifyError: (msg: string) => void;
-  onClose: () => void;
+  onClose?: () => void;
   onOpenGroupRules: () => void;
   onOpenSettings: () => void;
   onOpenShortcuts: () => void;
@@ -124,6 +138,19 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
   fistToFiveTrigger = 0,
   timerSoundEnabled = true,
   timer,
+  embedded = false,
+  checklistSidebar,
+  controllerUrl,
+  controlledLayout,
+  onChangeLayout,
+  controlledTextScale,
+  onChangeTextScale,
+  controlledNoiseMeter,
+  onChangeNoiseMeter,
+  controlledAbsentPanel,
+  onChangeAbsentPanel,
+  controlledFistOpen,
+  onChangeFistOpen,
   onOpenPopoutTimer,
   onSpotlightWinner,
   onUpdateSpotlightDeck,
@@ -144,17 +171,66 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
   onRemoveAbsentFromGroups,
   onRestorePresentStudent,
 }) => {
-  const [projectorLayout, setProjectorLayout] = useState<'grid' | 'floorplan'>('grid');
-  const [textScale, setTextScale] = useState<number>(() => {
+  const [localProjectorLayout, setLocalProjectorLayout] = useState<'grid' | 'floorplan'>('grid');
+  const [localTextScale, setLocalTextScale] = useState<number>(() => {
     if (typeof window === 'undefined') return 2;
     const saved = Number(window.localStorage.getItem('tiger_projector_scale_v2'));
     return Number.isFinite(saved) && saved >= 1 && saved <= 5 ? Math.round(saved) : 2;
   });
-  const [showNoiseMeter, setShowNoiseMeter] = useState(false);
-  const [showAbsentPanel, setShowAbsentPanel] = useState(false);
-
-  const [fistOpen, setFistOpen] = useState(false);
+  const [localNoiseMeter, setLocalNoiseMeter] = useState(false);
+  const [localAbsentPanel, setLocalAbsentPanel] = useState(false);
+  const [localFistOpen, setLocalFistOpen] = useState(false);
   const [fistSeconds, setFistSeconds] = useState(10);
+
+  const projectorLayout = controlledLayout ?? localProjectorLayout;
+  const setProjectorLayout = useCallback(
+    (next: 'grid' | 'floorplan') => {
+      setLocalProjectorLayout(next);
+      onChangeLayout?.(next);
+    },
+    [onChangeLayout]
+  );
+
+  const textScale = controlledTextScale ?? localTextScale;
+  const showNoiseMeter = controlledNoiseMeter ?? localNoiseMeter;
+  const setShowNoiseMeter = useCallback(
+    (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      const next =
+        typeof nextOrUpdater === 'function' ? nextOrUpdater(showNoiseMeter) : nextOrUpdater;
+      setLocalNoiseMeter(next);
+      onChangeNoiseMeter?.(next);
+    },
+    [showNoiseMeter, onChangeNoiseMeter]
+  );
+
+  const showAbsentPanel = controlledAbsentPanel ?? localAbsentPanel;
+  const setShowAbsentPanel = useCallback(
+    (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      const next =
+        typeof nextOrUpdater === 'function' ? nextOrUpdater(showAbsentPanel) : nextOrUpdater;
+      setLocalAbsentPanel(next);
+      onChangeAbsentPanel?.(next);
+    },
+    [showAbsentPanel, onChangeAbsentPanel]
+  );
+
+  const fistOpen = controlledFistOpen ?? localFistOpen;
+  const setFistOpen = useCallback(
+    (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(fistOpen) : nextOrUpdater;
+      setLocalFistOpen(next);
+      onChangeFistOpen?.(next);
+    },
+    [fistOpen, onChangeFistOpen]
+  );
+
+  const prevFistOpenRef = useRef(fistOpen);
+  useEffect(() => {
+    if (!prevFistOpenRef.current && fistOpen) {
+      setFistSeconds(10);
+    }
+    prevFistOpenRef.current = fistOpen;
+  }, [fistOpen]);
 
   const [isSpotlighting, setIsSpotlighting] = useState(false);
   const [highlightedStudentId, setHighlightedStudentId] = useState<string | null>(null);
@@ -210,17 +286,19 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
     };
   }, [open, projectorLayout, groupCountForMeasure]);
 
-  const updateTextScale = useCallback((updater: (prev: number) => number) => {
-    setTextScale((prev) => {
-      const next = Math.max(1, Math.min(5, updater(prev)));
+  const updateTextScale = useCallback(
+    (updater: (prev: number) => number) => {
+      const next = Math.max(1, Math.min(5, updater(textScale)));
+      setLocalTextScale(next);
+      onChangeTextScale?.(next);
       try {
         window.localStorage.setItem('tiger_projector_scale_v2', String(next));
       } catch {
         // ignore storage errors
       }
-      return next;
-    });
-  }, []);
+    },
+    [textScale, onChangeTextScale]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -633,8 +711,14 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
     void onUpdateSpotlightDeck({ spotlightCalledIds: [] });
   };
 
-  return (
-    <div className="fixed inset-0 z-40 bg-slate-950 text-white flex flex-col p-2.5 sm:p-4 overflow-hidden">
+  const innerView = (
+    <div
+      className={
+        embedded || Boolean(checklistSidebar)
+          ? 'w-full h-full flex-1 min-h-0 bg-slate-950 text-white flex flex-col p-2.5 sm:p-4 overflow-hidden'
+          : 'fixed inset-0 z-40 bg-slate-950 text-white flex flex-col p-2.5 sm:p-4 overflow-hidden'
+      }
+    >
       {/* Projector Header Wrapper (overlays Spotlight banners cleanly with zero grid layout shift) */}
       <div className="no-print relative mb-2 shrink-0">
         <div className="bg-slate-900/95 border border-slate-800 rounded-2xl px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -996,13 +1080,27 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
           >
             <Settings className="w-4 h-4" />
           </button>
-          <button
-            onClick={onClose}
-            className="px-3 py-2 bg-rose-900/60 hover:bg-rose-800 text-rose-200 font-extrabold text-xs rounded-xl border border-rose-700 flex items-center gap-1 whitespace-nowrap cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-            Exit
-          </button>
+          {!embedded && controllerUrl && (
+            <a
+              href={controllerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 font-extrabold text-xs rounded-xl border border-slate-700 flex items-center gap-1 whitespace-nowrap"
+              title="Open full Teacher Controller in a separate tab for your computer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Controller Tab
+            </a>
+          )}
+          {!embedded && onClose && (
+            <button
+              onClick={onClose}
+              className="px-3 py-2 bg-rose-900/60 hover:bg-rose-800 text-rose-200 font-extrabold text-xs rounded-xl border border-rose-700 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Exit
+            </button>
+          )}
         </div>
         </div>
 
@@ -1474,5 +1572,18 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
       )}
     </div>
   );
+
+  if (!embedded && checklistSidebar) {
+    return (
+      <div className="fixed inset-0 z-40 bg-slate-950 flex flex-col lg:flex-row overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          {innerView}
+        </div>
+        {checklistSidebar}
+      </div>
+    );
+  }
+
+  return innerView;
 });
 

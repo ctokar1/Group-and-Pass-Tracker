@@ -26,10 +26,13 @@ import {
   type AppSettings,
   type AttendanceStatus,
   type BellScheduleProfile,
+  type ChecklistItem,
   type ClassSectionDoc,
   type FloorPlanLayout,
   type GroupEntry,
   type GuardianContact,
+  type LiveDisplayConfig,
+  type LiveDisplayTimerState,
   type PassAction,
   type PassDestination,
   type PassLogDoc,
@@ -160,7 +163,7 @@ function clampPassCount(count: number, maxLimit: number = LIMITS.MAX_PASSES): nu
 }
 
 const VALID_THEMES: ThemeId[] = ['gold', 'sapphire', 'emerald', 'violet', 'crimson', 'tangerine'];
-const VALID_TABS: ActiveTab[] = ['groups', 'roster', 'passes', 'referrals'];
+const VALID_TABS: ActiveTab[] = ['groups', 'roster', 'passes', 'checklist', 'referrals'];
 const VALID_DESTINATIONS: PassDestination[] = [
   'Restroom',
   'Water',
@@ -406,6 +409,8 @@ const VALID_SECTION_KEYS = new Set([
   'spotlightCalledIds',
   'spotlightDeckMode',
   'passStoplight',
+  'checklistTitle',
+  'checklistItems',
   'createdBy',
   'updatedBy',
   'createdAt',
@@ -609,6 +614,26 @@ function sectionNeedsHeal(raw: Record<string, unknown>, sectionId: string): bool
   ) {
     return true;
   }
+  if (
+    'checklistTitle' in raw &&
+    (typeof raw.checklistTitle !== 'string' || raw.checklistTitle.length > 100)
+  ) {
+    return true;
+  }
+  if ('checklistItems' in raw) {
+    if (!Array.isArray(raw.checklistItems) || raw.checklistItems.length > 20) {
+      return true;
+    }
+    for (const item of raw.checklistItems) {
+      if (!item || typeof item !== 'object') return true;
+      const ci = item as Record<string, unknown>;
+      const ciKeys = Object.keys(ci);
+      if (ciKeys.some((k) => k !== 'id' && k !== 'text' && k !== 'done')) return true;
+      if (typeof ci.id !== 'string' || !LIMITS.ID_PATTERN.test(ci.id)) return true;
+      if (typeof ci.text !== 'string' || ci.text.length < 1 || ci.text.length > 200) return true;
+      if (typeof ci.done !== 'boolean') return true;
+    }
+  }
   return false;
 }
 
@@ -686,6 +711,12 @@ function buildCleanSectionPayload(
     raw.passStoplight === 'red'
   ) {
     out.passStoplight = raw.passStoplight;
+  }
+  if (typeof raw.checklistTitle === 'string') {
+    out.checklistTitle = clampText(raw.checklistTitle, 100);
+  }
+  if (Array.isArray(raw.checklistItems)) {
+    out.checklistItems = sanitizeChecklistItems(raw.checklistItems);
   }
 
   return out;
@@ -1242,6 +1273,99 @@ export async function updateWorkspaceSettings(
   }
 }
 
+export function sanitizeLiveDisplay(raw: Partial<LiveDisplayConfig>): LiveDisplayConfig {
+  const screen: LiveDisplayConfig['screen'] =
+    raw.screen === 'passes' || raw.screen === 'checklist' || raw.screen === 'timer'
+      ? raw.screen
+      : 'groups';
+  const projectorLayout: LiveDisplayConfig['projectorLayout'] =
+    raw.projectorLayout === 'floorplan' ? 'floorplan' : 'grid';
+  const rawScale = Math.round(Number(raw.textScale ?? 2));
+  const textScale = Number.isFinite(rawScale) ? Math.max(1, Math.min(5, rawScale)) : 2;
+  const spotlightTriggerAt =
+    typeof raw.spotlightTriggerAt === 'number' &&
+    Number.isFinite(raw.spotlightTriggerAt) &&
+    raw.spotlightTriggerAt > 0
+      ? Math.round(raw.spotlightTriggerAt)
+      : 0;
+  const updatedAtMs =
+    typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs) && raw.updatedAtMs > 0
+      ? Math.round(raw.updatedAtMs)
+      : Date.now();
+
+  let spotlightWinner: LiveDisplayConfig['spotlightWinner'] = null;
+  if (raw.spotlightWinner && typeof raw.spotlightWinner === 'object') {
+    const sName = clampText(raw.spotlightWinner.studentName || '', LIMITS.STUDENT_NAME_MAX);
+    const gName = clampText(raw.spotlightWinner.groupName || '', LIMITS.GROUP_NAME_MAX);
+    if (sName && gName) {
+      spotlightWinner = {
+        ...(raw.spotlightWinner.studentId
+          ? { studentId: sanitizeId(raw.spotlightWinner.studentId, 'st') }
+          : {}),
+        studentName: sName,
+        groupName: gName,
+      };
+    }
+  }
+
+  const out: LiveDisplayConfig = {
+    screen,
+    projectorLayout,
+    textScale,
+    showNoiseMeter: Boolean(raw.showNoiseMeter),
+    showAbsentPanel: Boolean(raw.showAbsentPanel),
+    fistOpen: Boolean(raw.fistOpen),
+    showChecklistSidebar: Boolean(raw.showChecklistSidebar),
+    spotlightTriggerAt,
+    spotlightWinner,
+    updatedByTabId: sanitizeId(raw.updatedByTabId || 'tab', 'tab'),
+    updatedAtMs,
+  };
+
+  if (raw.timer && typeof raw.timer === 'object') {
+    const t = raw.timer as Partial<LiveDisplayTimerState>;
+    const clampSec = (val: unknown) => {
+      const n = Math.round(Number(val ?? 0));
+      return Number.isFinite(n) ? Math.max(0, Math.min(LIMITS.MAX_DURATION_SECONDS, n)) : 0;
+    };
+    const stageIdx = Math.round(Number(t.stageIndex ?? 0));
+    const timerUpdated =
+      typeof t.updatedAtMs === 'number' && Number.isFinite(t.updatedAtMs) && t.updatedAtMs > 0
+        ? Math.round(t.updatedAtMs)
+        : Date.now();
+    out.timer = {
+      timerMode: t.timerMode === 'chained' ? 'chained' : 'single',
+      stageIndex: Number.isFinite(stageIdx) ? Math.max(0, Math.min(20, stageIdx)) : 0,
+      secondsRemaining: clampSec(t.secondsRemaining),
+      customDurationSeconds: clampSec(t.customDurationSeconds),
+      totalPhaseSeconds: clampSec(t.totalPhaseSeconds),
+      timerRunning: Boolean(t.timerRunning),
+      timerCompleted: Boolean(t.timerCompleted),
+      showInlineTimer: Boolean(t.showInlineTimer),
+      updatedAtMs: timerUpdated,
+    };
+  }
+
+  return out;
+}
+
+export async function updateWorkspaceLiveDisplay(
+  liveDisplay: Partial<LiveDisplayConfig>,
+  teacherEmail: string
+): Promise<void> {
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const clean = sanitizeLiveDisplay(liveDisplay);
+  try {
+    await updateDoc(doc(db, 'workspaces', WORKSPACE_ID), {
+      liveDisplay: clean,
+      updatedBy: email,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, WORKSPACE_PATH);
+  }
+}
+
 export async function createSection(
   name: string,
   nextOrder: number,
@@ -1502,6 +1626,81 @@ export async function updateSectionPassStoplight(
     { passStoplight: safeStatus },
     email
   );
+}
+
+export function sanitizeChecklistItems(raw: unknown): ChecklistItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ChecklistItem[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<ChecklistItem>;
+    const cleanText = typeof obj.text === 'string' ? clampText(obj.text, 200) : '';
+    if (!cleanText) continue;
+    let id = sanitizeId(obj.id || `chk_${Date.now()}_${i}`, `chk_${i}`);
+    if (seen.has(id)) {
+      id = sanitizeId(`${id}_${i}`, `chk_${i}`);
+    }
+    seen.add(id);
+    out.push({
+      id,
+      text: cleanText,
+      done: Boolean(obj.done),
+    });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export async function updateSectionChecklist(
+  sectionId: string,
+  patch: { checklistTitle?: string; checklistItems?: ChecklistItem[] },
+  teacherEmail: string
+): Promise<void> {
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const cleanPatch: Record<string, unknown> = {};
+  if (patch.checklistTitle !== undefined) {
+    cleanPatch.checklistTitle = clampText(patch.checklistTitle, 100);
+  }
+  if (patch.checklistItems !== undefined) {
+    cleanPatch.checklistItems = sanitizeChecklistItems(patch.checklistItems);
+  }
+  if (Object.keys(cleanPatch).length === 0) return;
+  await updateSectionWithAutoHeal(sectionId, cleanPatch, email);
+}
+
+export async function applyChecklistToAllSections(
+  sections: ClassSectionDoc[],
+  checklistTitle: string,
+  checklistItems: ChecklistItem[],
+  teacherEmail: string
+): Promise<void> {
+  if (sections.length === 0) return;
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const cleanTitle = clampText(checklistTitle, 100);
+  const cleanItems = sanitizeChecklistItems(checklistItems);
+  try {
+    const batch = writeBatch(db);
+    sections.forEach((sec) => {
+      batch.update(doc(db, SECTIONS_PATH, sec.id), {
+        checklistTitle: cleanTitle,
+        checklistItems: cleanItems,
+        updatedBy: email,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch {
+    for (let idx = 0; idx < sections.length; idx++) {
+      await updateSectionWithAutoHeal(
+        sections[idx].id,
+        { checklistTitle: cleanTitle, checklistItems: cleanItems },
+        email,
+        idx
+      );
+    }
+  }
 }
 
 export async function markStudentAbsentAndRemoveFromGroups(

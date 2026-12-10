@@ -23,6 +23,10 @@
           "type": "object",
           "description": "Shared classroom theme, pass thresholds, concurrent out-of-room limits, dead zone rules, bell schedules, and timer sequence defaults."
         },
+        "liveDisplay": {
+          "type": "object",
+          "description": "Live Smartboard presentation display state controlled from teacher tabs (active screen, floorplan/grid layout, text scale, overlays, spotlight trigger, and timer snapshot)."
+        },
         "createdBy": {
           "type": "string",
           "description": "Verified teacher email who initialized the workspace.",
@@ -125,6 +129,15 @@
           "type": "string",
           "description": "Classroom hall pass stoplight status (green, yellow, or red).",
           "enum": ["green", "yellow", "red"]
+        },
+        "checklistTitle": {
+          "type": "string",
+          "description": "Optional custom title for the period's daily student checklist.",
+          "maxLength": 100
+        },
+        "checklistItems": {
+          "type": "array",
+          "description": "Bounded list of up to 20 daily student checklist tasks for this class period."
         },
         "createdBy": {
           "type": "string",

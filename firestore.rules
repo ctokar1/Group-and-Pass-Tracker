@@ -59,7 +59,7 @@ service cloud.firestore {
         && settings.theme is string && settings.theme.size() >= 1 && settings.theme.size() <= 32
         && settings.theme in ['gold', 'sapphire', 'emerald', 'violet', 'crimson', 'tangerine']
         && settings.defaultTab is string && settings.defaultTab.size() >= 1 && settings.defaultTab.size() <= 32
-        && settings.defaultTab in ['groups', 'roster', 'passes', 'referrals']
+        && settings.defaultTab in ['groups', 'roster', 'passes', 'checklist', 'referrals']
         && settings.defaultQuickSize is int && settings.defaultQuickSize >= 0 && settings.defaultQuickSize <= 12
         && settings.defaultQuickCount is int && settings.defaultQuickCount >= 0 && settings.defaultQuickCount <= 8
         && settings.defaultForceExactCount is bool
@@ -87,13 +87,71 @@ service cloud.firestore {
         && (settings.timerStages.size() == 0 || settings.timerStages[0] is map);
     }
 
+    function isValidSpotlightWinner(w) {
+      return w is map
+        && w.keys().hasAll(['studentName', 'groupName'])
+        && w.keys().hasOnly(['studentId', 'studentName', 'groupName'])
+        && (!('studentId' in w) || isValidId(w.studentId))
+        && w.studentName is string && w.studentName.size() >= 1 && w.studentName.size() <= 100
+        && w.groupName is string && w.groupName.size() >= 1 && w.groupName.size() <= 60;
+    }
+
+    function isValidLiveTimer(t) {
+      return t is map
+        && t.keys().hasAll([
+          'timerMode', 'stageIndex', 'secondsRemaining', 'customDurationSeconds',
+          'totalPhaseSeconds', 'timerRunning', 'timerCompleted', 'showInlineTimer', 'updatedAtMs'
+        ])
+        && t.keys().hasOnly([
+          'timerMode', 'stageIndex', 'secondsRemaining', 'customDurationSeconds',
+          'totalPhaseSeconds', 'timerRunning', 'timerCompleted', 'showInlineTimer', 'updatedAtMs'
+        ])
+        && t.timerMode is string && t.timerMode in ['single', 'chained']
+        && t.stageIndex is int && t.stageIndex >= 0 && t.stageIndex <= 20
+        && t.secondsRemaining is int && t.secondsRemaining >= 0 && t.secondsRemaining <= 604800
+        && t.customDurationSeconds is int && t.customDurationSeconds >= 0 && t.customDurationSeconds <= 604800
+        && t.totalPhaseSeconds is int && t.totalPhaseSeconds >= 0 && t.totalPhaseSeconds <= 604800
+        && t.timerRunning is bool
+        && t.timerCompleted is bool
+        && t.showInlineTimer is bool
+        && (t.updatedAtMs is int || t.updatedAtMs is float) && t.updatedAtMs >= 0;
+    }
+
+    function isValidLiveDisplay(ld) {
+      return ld is map
+        && ld.keys().hasAll([
+          'screen', 'projectorLayout', 'textScale',
+          'showNoiseMeter', 'showAbsentPanel', 'fistOpen',
+          'spotlightTriggerAt', 'updatedByTabId', 'updatedAtMs'
+        ])
+        && ld.keys().hasOnly([
+          'screen', 'projectorLayout', 'textScale',
+          'showNoiseMeter', 'showAbsentPanel', 'fistOpen', 'showChecklistSidebar',
+          'spotlightTriggerAt', 'spotlightWinner',
+          'updatedByTabId', 'updatedAtMs', 'timer'
+        ])
+        && ld.screen is string && ld.screen in ['groups', 'passes', 'checklist', 'timer']
+        && ld.projectorLayout is string && ld.projectorLayout in ['grid', 'floorplan']
+        && ld.textScale is int && ld.textScale >= 1 && ld.textScale <= 5
+        && ld.showNoiseMeter is bool
+        && ld.showAbsentPanel is bool
+        && ld.fistOpen is bool
+        && (!('showChecklistSidebar' in ld) || ld.showChecklistSidebar is bool)
+        && (ld.spotlightTriggerAt is int || ld.spotlightTriggerAt is float) && ld.spotlightTriggerAt >= 0
+        && (!('spotlightWinner' in ld) || ld.spotlightWinner == null || isValidSpotlightWinner(ld.spotlightWinner))
+        && isValidId(ld.updatedByTabId)
+        && (ld.updatedAtMs is int || ld.updatedAtMs is float) && ld.updatedAtMs >= 0
+        && (!('timer' in ld) || isValidLiveTimer(ld.timer));
+    }
+
     function isValidWorkspace(data, workspaceId) {
       return data.keys().hasAll(['id', 'activeSectionId', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'activeSectionId', 'settings', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'activeSectionId', 'settings', 'liveDisplay', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.id == workspaceId
         && isValidId(data.id)
         && isValidId(data.activeSectionId)
         && (!('settings' in data) || isValidWorkspaceSettings(data.settings))
+        && (!('liveDisplay' in data) || isValidLiveDisplay(data.liveDisplay))
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 256
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 256
         && data.updatedBy == request.auth.token.email.lower()
@@ -137,6 +195,15 @@ service cloud.firestore {
         && fp.tables is map && fp.tables.size() <= 12;
     }
 
+    function isValidChecklistItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'text', 'done'])
+        && item.keys().hasOnly(['id', 'text', 'done'])
+        && isValidId(item.id)
+        && item.text is string && item.text.size() >= 1 && item.text.size() <= 200
+        && item.done is bool;
+    }
+
     function isValidSection(data, workspaceId, sectionId) {
       return data.keys().hasAll([
           'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount',
@@ -147,6 +214,7 @@ service cloud.firestore {
           'forceExactCount', 'groups', 'passQueue', 'floorPlan',
           'keepApartPairs', 'pairTogetherPairs', 'recentPairKeys',
           'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
+          'checklistTitle', 'checklistItems',
           'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.id == sectionId
@@ -188,6 +256,12 @@ service cloud.firestore {
         ))
         && (!('spotlightDeckMode' in data) || data.spotlightDeckMode is bool)
         && (!('passStoplight' in data) || (data.passStoplight is string && data.passStoplight in ['green', 'yellow', 'red']))
+        && (!('checklistTitle' in data) || (data.checklistTitle is string && data.checklistTitle.size() <= 100))
+        && (!('checklistItems' in data) || (
+          data.checklistItems is list
+          && data.checklistItems.size() <= 20
+          && (data.checklistItems.size() == 0 || isValidChecklistItem(data.checklistItems[0]))
+        ))
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 256
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 256
         && data.updatedBy == request.auth.token.email.lower()
@@ -303,7 +377,9 @@ service cloud.firestore {
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'updatedBy', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'updatedBy', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'settings', 'updatedBy', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['liveDisplay', 'updatedBy', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'settings', 'updatedBy', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'liveDisplay', 'updatedBy', 'updatedAt'])
         );
 
       allow delete: if false;
@@ -357,10 +433,14 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['spotlightDeckMode', 'updatedBy', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['spotlightCalledIds', 'spotlightDeckMode', 'updatedBy', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['passStoplight', 'updatedBy', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['checklistTitle', 'updatedBy', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['checklistItems', 'updatedBy', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['checklistTitle', 'checklistItems', 'updatedBy', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'order', 'quickSize', 'quickCount', 'forceExactCount',
               'groups', 'passQueue', 'floorPlan', 'keepApartPairs', 'pairTogetherPairs',
               'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
+              'checklistTitle', 'checklistItems',
               'updatedBy', 'updatedAt'
             ]) ||
             (
@@ -369,6 +449,7 @@ service cloud.firestore {
                 'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount', 'forceExactCount',
                 'groups', 'passQueue', 'floorPlan', 'keepApartPairs', 'pairTogetherPairs',
                 'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
+                'checklistTitle', 'checklistItems',
                 'createdBy', 'createdAt', 'updatedBy', 'updatedAt',
                 'settings', 'students', 'roster', 'recentPairs', 'spotlightPool', 'theme', 'maxPasses'
               ])

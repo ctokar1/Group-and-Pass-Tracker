@@ -4,6 +4,7 @@ import {
   ArrowUp,
   CheckCircle2,
   Clock,
+  ExternalLink,
   ListOrdered,
   Lock,
   Maximize,
@@ -40,6 +41,9 @@ interface FullScreenPassDisplayProps {
   longPassAlertMinutes?: number;
   exemptDestinations?: PassDestination[];
   deadZone?: DeadZoneStatus;
+  embedded?: boolean;
+  checklistSidebar?: React.ReactNode;
+  controllerUrl?: string;
   onUpdatePassStoplight: (status: PassStoplightStatus) => Promise<void>;
   onUpdateMaxConcurrentPasses: (nextMax: number) => Promise<void>;
   onIssuePass: (student: StudentDoc, destination: PassDestination) => Promise<void>;
@@ -47,50 +51,50 @@ interface FullScreenPassDisplayProps {
   onAddToQueue: (studentId: string) => Promise<void>;
   onRemoveFromQueue: (studentId: string) => Promise<void>;
   onMoveQueueUp: (studentId: string) => Promise<void>;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
-const STOPLIGHT_STYLES: Record<
+const TRAFFIC_LENS_STYLES: Record<
   PassStoplightStatus,
   {
-    activeCard: string;
-    inactiveCard: string;
-    activeLamp: string;
-    inactiveLamp: string;
-    activeTitle: string;
-    activeDesc: string;
-    badge: string;
+    lit: string;
+    unlit: string;
+    placard: string;
+    title: string;
+    desc: string;
+    statusDot: string;
+    shortPillActive: string;
   }
 > = {
   red: {
-    activeCard: 'bg-rose-950/75 border-rose-500',
-    inactiveCard:
-      'bg-slate-950/60 border-slate-800 opacity-55 hover:opacity-90 hover:border-rose-500/50',
-    activeLamp: 'bg-rose-500 border-rose-200 ring-4 ring-rose-500/25',
-    inactiveLamp: 'bg-rose-950 border-rose-900',
-    activeTitle: 'text-rose-200',
-    activeDesc: 'text-rose-100/90',
-    badge: 'bg-rose-500 text-white',
+    lit: 'bg-radial from-rose-300 via-rose-500 to-rose-700 border-rose-300 shadow-[0_0_48px_rgba(244,63,94,0.85),inset_0_3px_10px_rgba(255,255,255,0.5)] scale-[1.03]',
+    unlit:
+      'bg-radial from-rose-950/60 via-rose-950/80 to-black border-neutral-800 hover:border-rose-500/60 opacity-70 hover:opacity-95',
+    placard: 'bg-rose-950/55 border-rose-500/80',
+    title: 'text-rose-200',
+    desc: 'text-rose-100/90',
+    statusDot: 'text-rose-400',
+    shortPillActive: 'bg-rose-600 text-white border-rose-400',
   },
   yellow: {
-    activeCard: 'bg-amber-950/70 border-amber-400',
-    inactiveCard:
-      'bg-slate-950/60 border-slate-800 opacity-55 hover:opacity-90 hover:border-amber-400/50',
-    activeLamp: 'bg-amber-400 border-yellow-100 ring-4 ring-amber-400/25',
-    inactiveLamp: 'bg-amber-950 border-amber-900',
-    activeTitle: 'text-amber-200',
-    activeDesc: 'text-amber-100/90',
-    badge: 'bg-amber-400 text-black',
+    lit: 'bg-radial from-yellow-200 via-amber-400 to-amber-600 border-yellow-200 shadow-[0_0_48px_rgba(250,204,21,0.82),inset_0_3px_10px_rgba(255,255,255,0.55)] scale-[1.03]',
+    unlit:
+      'bg-radial from-amber-950/55 via-amber-950/80 to-black border-neutral-800 hover:border-amber-400/60 opacity-70 hover:opacity-95',
+    placard: 'bg-amber-950/50 border-amber-400/80',
+    title: 'text-amber-200',
+    desc: 'text-amber-100/90',
+    statusDot: 'text-amber-300',
+    shortPillActive: 'bg-amber-400 text-black border-yellow-200',
   },
   green: {
-    activeCard: 'bg-emerald-950/70 border-emerald-400',
-    inactiveCard:
-      'bg-slate-950/60 border-slate-800 opacity-55 hover:opacity-90 hover:border-emerald-400/50',
-    activeLamp: 'bg-emerald-400 border-emerald-100 ring-4 ring-emerald-400/25',
-    inactiveLamp: 'bg-emerald-950 border-emerald-900',
-    activeTitle: 'text-emerald-200',
-    activeDesc: 'text-emerald-100/90',
-    badge: 'bg-emerald-400 text-black',
+    lit: 'bg-radial from-emerald-200 via-emerald-400 to-emerald-600 border-emerald-200 shadow-[0_0_48px_rgba(52,211,153,0.82),inset_0_3px_10px_rgba(255,255,255,0.5)] scale-[1.03]',
+    unlit:
+      'bg-radial from-emerald-950/55 via-emerald-950/80 to-black border-neutral-800 hover:border-emerald-400/60 opacity-70 hover:opacity-95',
+    placard: 'bg-emerald-950/50 border-emerald-500/80',
+    title: 'text-emerald-200',
+    desc: 'text-emerald-100/90',
+    statusDot: 'text-emerald-400',
+    shortPillActive: 'bg-emerald-500 text-black border-emerald-300',
   },
 };
 
@@ -104,6 +108,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
   longPassAlertMinutes = 8,
   exemptDestinations = ['Nurse', 'Counselor'],
   deadZone,
+  embedded = false,
+  checklistSidebar,
+  controllerUrl,
   onUpdatePassStoplight,
   onUpdateMaxConcurrentPasses,
   onIssuePass,
@@ -144,13 +151,13 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || embedded) return;
     const handleFsChange = () => {
       setIsBrowserFullscreen(Boolean(document.fullscreenElement));
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.fullscreenElement) {
-        onClose();
+        onClose?.();
       }
     };
     document.addEventListener('fullscreenchange', handleFsChange);
@@ -159,7 +166,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
       document.removeEventListener('fullscreenchange', handleFsChange);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, embedded, onClose]);
 
   const exemptSet = useMemo(() => new Set(exemptDestinations), [exemptDestinations]);
   const isSelectedExempt = exemptSet.has(selectedDestination);
@@ -282,13 +289,21 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
     } catch {
       // ignore exit errors
     }
-    onClose();
+    onClose?.();
   };
 
-  return (
+  const activeStoplightMeta =
+    PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplight) || PASS_STOPLIGHT_OPTIONS[2];
+  const activeLensStyle = TRAFFIC_LENS_STYLES[stoplight];
+
+  const mainSurface = (
     <div
-      ref={containerRef}
-      className="fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-hidden select-none"
+      ref={checklistSidebar && !embedded ? undefined : containerRef}
+      className={
+        embedded || Boolean(checklistSidebar)
+          ? 'w-full h-full flex-1 min-h-0 bg-slate-950 text-slate-100 flex flex-col overflow-hidden select-none'
+          : 'fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-hidden select-none'
+      }
     >
       {/* Clean Classroom Header */}
       <header className="bg-slate-900 border-b border-slate-800 px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-4 shrink-0">
@@ -380,30 +395,47 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleToggleBrowserFullscreen()}
-            className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm rounded-xl flex items-center gap-2 cursor-pointer whitespace-nowrap"
-            title={isBrowserFullscreen ? 'Exit Browser Fullscreen' : 'Expand to Browser Fullscreen'}
-          >
-            {isBrowserFullscreen ? (
-              <Minimize className="w-4 h-4" />
-            ) : (
-              <Maximize className="w-4 h-4" />
-            )}
-            <span className="hidden sm:inline">
-              {isBrowserFullscreen ? 'Windowed' : 'Fullscreen'}
-            </span>
-          </button>
+          {!embedded && controllerUrl && (
+            <a
+              href={controllerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-sm rounded-xl flex items-center gap-2 whitespace-nowrap border border-slate-700 transition-colors"
+              title="Open Teacher Controller in a separate browser tab for your computer"
+            >
+              <ExternalLink className="w-4 h-4 shrink-0" />
+              <span>Controller Tab</span>
+            </a>
+          )}
 
-          <button
-            type="button"
-            onClick={() => void handleExit()}
-            className="min-h-[42px] px-4 bg-slate-800 hover:bg-rose-950 hover:text-rose-200 text-slate-100 font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <X className="w-4 h-4" />
-            Exit
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => void handleToggleBrowserFullscreen()}
+              className="min-h-[42px] px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm rounded-xl flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              title={isBrowserFullscreen ? 'Exit Browser Fullscreen' : 'Expand to Browser Fullscreen'}
+            >
+              {isBrowserFullscreen ? (
+                <Minimize className="w-4 h-4" />
+              ) : (
+                <Maximize className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">
+                {isBrowserFullscreen ? 'Windowed' : 'Fullscreen'}
+              </span>
+            </button>
+          )}
+
+          {!embedded && onClose && (
+            <button
+              type="button"
+              onClick={() => void handleExit()}
+              className="min-h-[42px] px-4 bg-slate-800 hover:bg-rose-950 hover:text-rose-200 text-slate-100 font-bold text-sm rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <X className="w-4 h-4" />
+              Exit
+            </button>
+          )}
         </div>
       </header>
 
@@ -905,72 +937,123 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
           </section>
         </div>
 
-        {/* RIGHT SIDEBAR: CLASSROOM STOPLIGHT */}
-        <aside className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 min-h-[420px] lg:min-h-0">
-          <div className="flex items-center justify-between px-1 shrink-0">
-            <div>
-              <h3 className="text-base font-bold text-white">
-                Pass Stoplight
-              </h3>
-              <p className="text-sm text-slate-400">
-                Tap a light to update status
-              </p>
-            </div>
-            <span
-              className={`px-3 py-1 rounded-lg text-xs font-bold ${STOPLIGHT_STYLES[stoplight].badge}`}
-            >
-              {PASS_STOPLIGHT_OPTIONS.find((o) => o.id === stoplight)?.colorName}
+        {/* RIGHT SIDEBAR: REALISTIC PHYSICAL STOPLIGHT */}
+        <aside className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-between gap-3 min-h-0 overflow-y-auto">
+          <div className="w-full flex items-baseline justify-between gap-2 px-1 shrink-0">
+            <h3 className="text-base font-bold text-white whitespace-nowrap">
+              Pass Stoplight
+            </h3>
+            <span className={`text-sm font-bold whitespace-nowrap ${activeLensStyle.statusDot}`}>
+              {activeStoplightMeta.colorName}
             </span>
           </div>
 
-          <div className="flex-1 flex flex-col justify-between gap-3.5 min-h-0">
-            {PASS_STOPLIGHT_OPTIONS.map((opt) => {
-              const isActive = stoplight === opt.id;
-              const style = STOPLIGHT_STYLES[opt.id];
+          {/* Physical Vertical Traffic Signal Housing */}
+          <div className="w-full flex flex-col items-center shrink-0 my-auto py-1">
+            {/* Signal Top Mounting Bracket */}
+            <div className="w-14 h-2 bg-neutral-800 border-x border-t border-neutral-700 rounded-t-lg shrink-0" />
 
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => void onUpdatePassStoplight(opt.id)}
-                  aria-pressed={isActive}
-                  className={`flex-1 min-h-0 rounded-2xl border px-5 py-4 flex items-center gap-4 text-left transition-colors cursor-pointer ${
-                    isActive ? style.activeCard : style.inactiveCard
-                  }`}
-                >
+            {/* Main Black Signal Cabinet */}
+            <div className="relative bg-gradient-to-b from-neutral-900 via-[#080808] to-black border-2 border-neutral-700/90 rounded-[2rem] px-4 py-3 sm:px-5 sm:py-3.5 shadow-2xl flex flex-col items-center justify-center gap-2.5 sm:gap-3">
+              {PASS_STOPLIGHT_OPTIONS.map((opt) => {
+                const isActive = stoplight === opt.id;
+                const lensStyle = TRAFFIC_LENS_STYLES[opt.id];
+
+                return (
                   <div
-                    className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full border-4 shrink-0 flex items-center justify-center transition-colors ${
-                      isActive ? style.activeLamp : style.inactiveLamp
+                    key={opt.id}
+                    className="relative p-1 rounded-full bg-black border border-neutral-800 shadow-[inset_0_4px_12px_rgba(0,0,0,0.95)]"
+                  >
+                    {/* Top Hood / Visor Arch */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-0.5 left-2 right-2 h-5 rounded-t-full border-t-[5px] border-neutral-700/95"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => void onUpdatePassStoplight(opt.id)}
+                      aria-pressed={isActive}
+                      aria-label={`${opt.colorName}: ${opt.ruleTitle}`}
+                      title={`${opt.colorName} — ${opt.ruleTitle}`}
+                      className={`relative w-16 h-16 sm:w-[76px] sm:h-[76px] 2xl:w-24 2xl:h-24 rounded-full border-4 transition-all duration-150 cursor-pointer flex items-center justify-center overflow-hidden ${
+                        isActive ? lensStyle.lit : lensStyle.unlit
+                      }`}
+                    >
+                      {/* Specular Curved Glass Highlight */}
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute top-1.5 left-2.5 right-2.5 h-4 rounded-full bg-gradient-to-b from-white/45 to-transparent ${
+                          isActive ? 'opacity-90' : 'opacity-25'
+                        }`}
+                      />
+                      {/* Subtle Horizontal Louver Lines */}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-3.5 bottom-2.5 h-1 rounded-full bg-black/20"
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Bottom Mast Mount */}
+            <div className="w-10 h-2.5 bg-neutral-800 border-x border-b border-neutral-700 rounded-b-lg shrink-0" />
+          </div>
+
+          {/* Active Rule Placard + Compact Tap Switcher */}
+          <div className="w-full space-y-2.5 shrink-0">
+            <div
+              className={`rounded-2xl border px-4 py-3 text-center transition-colors ${activeLensStyle.placard}`}
+            >
+              <div className={`text-xl sm:text-2xl font-extrabold leading-tight ${activeLensStyle.title}`}>
+                {activeStoplightMeta.ruleTitle}
+              </div>
+              <p className={`text-xs sm:text-sm mt-1 leading-snug ${activeLensStyle.desc}`}>
+                {activeStoplightMeta.ruleDescription}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {PASS_STOPLIGHT_OPTIONS.map((opt) => {
+                const isActive = stoplight === opt.id;
+                const lensStyle = TRAFFIC_LENS_STYLES[opt.id];
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => void onUpdatePassStoplight(opt.id)}
+                    className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer truncate ${
+                      isActive
+                        ? lensStyle.shortPillActive
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
                     }`}
                   >
-                    {isActive && <span className="w-4 h-4 rounded-full bg-white/85" />}
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-xs font-bold text-slate-400">
-                      {opt.colorName}
-                    </div>
-                    <div
-                      className={`text-xl sm:text-2xl font-bold leading-tight ${
-                        isActive ? style.activeTitle : 'text-slate-200'
-                      }`}
-                    >
-                      {opt.ruleTitle}
-                    </div>
-                    <p
-                      className={`text-sm leading-snug ${
-                        isActive ? style.activeDesc : 'text-slate-400'
-                      }`}
-                    >
-                      {opt.ruleDescription}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </aside>
       </div>
     </div>
   );
+
+  if (!embedded && checklistSidebar) {
+    return (
+      <div
+        ref={containerRef}
+        className="fixed inset-0 z-50 bg-slate-950 flex flex-col lg:flex-row overflow-hidden"
+      >
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          {mainSurface}
+        </div>
+        {checklistSidebar}
+      </div>
+    );
+  }
+
+  return mainSurface;
 };
