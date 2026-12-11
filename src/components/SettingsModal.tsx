@@ -190,6 +190,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       };
       await onSave(nextSettings);
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }
@@ -204,6 +206,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         quickCount: draft.defaultQuickCount,
         forceExactCount: draft.defaultForceExactCount,
       });
+    } catch {
+      // toast surfaced by parent
     } finally {
       setApplyingGroups(false);
     }

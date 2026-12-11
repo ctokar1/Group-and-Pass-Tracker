@@ -337,6 +337,8 @@ export const AddSectionModal: React.FC<AddSectionModalProps> = ({ open, onCreate
       await onCreate(trimmed);
       setName('');
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }
@@ -450,13 +452,16 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
         return next;
       });
     }
+  }, [open, sections]);
 
+  useEffect(() => {
+    if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, sections, onClose]);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -504,6 +509,8 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
     try {
       await onDeleteSection(sectionId);
       setConfirmDeleteId(null);
+    } catch {
+      // toast surfaced by parent
     } finally {
       setDeletingId(null);
     }
@@ -551,6 +558,8 @@ export const EditClassNamesModal: React.FC<EditClassNamesModalProps> = ({
         }))
       );
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }
@@ -864,6 +873,8 @@ export const ResetPassesModal: React.FC<ResetPassesModalProps> = ({
     try {
       await onConfirm();
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setResetting(false);
     }

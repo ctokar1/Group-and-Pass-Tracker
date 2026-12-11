@@ -144,7 +144,7 @@ service cloud.firestore {
         && (!('timer' in ld) || isValidLiveTimer(ld.timer));
     }
 
-    function isValidWorkspace(data, workspaceId) {
+    function isValidWorkspaceStructure(data, workspaceId) {
       return data.keys().hasAll(['id', 'activeSectionId', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'activeSectionId', 'settings', 'liveDisplay', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.id == workspaceId
@@ -154,9 +154,13 @@ service cloud.firestore {
         && (!('liveDisplay' in data) || isValidLiveDisplay(data.liveDisplay))
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 256
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 256
-        && data.updatedBy == request.auth.token.email.lower()
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return isValidWorkspaceStructure(data, workspaceId)
+        && data.updatedBy == request.auth.token.email.lower();
     }
 
     function isValidGroupEntry(grp) {
@@ -204,7 +208,7 @@ service cloud.firestore {
         && item.done is bool;
     }
 
-    function isValidSection(data, workspaceId, sectionId) {
+    function isValidSectionStructure(data, workspaceId, sectionId) {
       return data.keys().hasAll([
           'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount',
           'forceExactCount', 'groups', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
@@ -264,9 +268,13 @@ service cloud.firestore {
         ))
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 256
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 256
-        && data.updatedBy == request.auth.token.email.lower()
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSection(data, workspaceId, sectionId) {
+      return isValidSectionStructure(data, workspaceId, sectionId)
+        && data.updatedBy == request.auth.token.email.lower();
     }
 
     function isValidGuardianContact(g) {
@@ -278,7 +286,7 @@ service cloud.firestore {
         && (!('phone' in g) || (g.phone is string && g.phone.size() <= 160));
     }
 
-    function isValidStudent(data, workspaceId, sectionId, studentId) {
+    function isValidStudentStructure(data, workspaceId, sectionId, studentId) {
       return data.keys().hasAll([
           'id', 'workspaceId', 'sectionId', 'name', 'present',
           'passesUsed', 'outTimestamp', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
@@ -312,9 +320,13 @@ service cloud.firestore {
         && data.outTimestamp >= 0
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 256
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 256
-        && data.updatedBy == request.auth.token.email.lower()
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, workspaceId, sectionId, studentId) {
+      return isValidStudentStructure(data, workspaceId, sectionId, studentId)
+        && data.updatedBy == request.auth.token.email.lower();
     }
 
     function isValidPassLog(data, workspaceId, logId) {
@@ -370,16 +382,21 @@ service cloud.firestore {
         && isValidId(workspaceId)
         && isSharedWorkspace(workspaceId)
         && isValidWorkspace(incoming(), workspaceId)
-        && incoming().id == existing().id
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
+        && (!('id' in existing()) || existing().id != workspaceId || incoming().id == existing().id)
+        && (!('createdBy' in existing()) || !(existing().createdBy is string) || existing().createdBy.size() < 3 || existing().createdBy.size() > 256 ? incoming().createdBy == request.auth.token.email.lower() : incoming().createdBy == existing().createdBy)
+        && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'updatedBy', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'updatedBy', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['liveDisplay', 'updatedBy', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'settings', 'updatedBy', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'liveDisplay', 'updatedBy', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeSectionId', 'liveDisplay', 'updatedBy', 'updatedAt']) ||
+          (
+            !isValidWorkspaceStructure(existing(), workspaceId)
+            && incoming().diff(existing()).addedKeys().hasOnly(['id', 'activeSectionId', 'settings', 'liveDisplay', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+            && incoming().diff(existing()).changedKeys().hasOnly(['id', 'activeSectionId', 'settings', 'liveDisplay', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+          )
         );
 
       allow delete: if false;
@@ -411,8 +428,8 @@ service cloud.firestore {
           && isSharedWorkspace(workspaceId)
           && isValidId(sectionId)
           && isValidSection(incoming(), workspaceId, sectionId)
-          && (!('id' in existing()) ? incoming().id == sectionId : incoming().id == existing().id)
-          && (!('workspaceId' in existing()) ? incoming().workspaceId == workspaceId : incoming().workspaceId == existing().workspaceId)
+          && (!('id' in existing()) || existing().id != sectionId || incoming().id == existing().id)
+          && (!('workspaceId' in existing()) || existing().workspaceId != workspaceId || incoming().workspaceId == existing().workspaceId)
           && (!('createdBy' in existing()) || !(existing().createdBy is string) || existing().createdBy.size() < 3 || existing().createdBy.size() > 256 ? incoming().createdBy == request.auth.token.email.lower() : incoming().createdBy == existing().createdBy)
           && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
           && incoming().updatedAt == request.time
@@ -444,14 +461,20 @@ service cloud.firestore {
               'updatedBy', 'updatedAt'
             ]) ||
             (
-              (!('id' in existing()) || !('workspaceId' in existing()) || !('createdBy' in existing()) || !(existing().createdBy is string) || !('createdAt' in existing()) || !(existing().createdAt is timestamp) || !('forceExactCount' in existing()) || existing().keys().hasAny(['settings', 'students', 'roster', 'recentPairs', 'spotlightPool', 'theme', 'maxPasses']))
-              && incoming().diff(existing()).affectedKeys().hasOnly([
+              !isValidSectionStructure(existing(), workspaceId, sectionId)
+              && incoming().diff(existing()).addedKeys().hasOnly([
                 'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount', 'forceExactCount',
                 'groups', 'passQueue', 'floorPlan', 'keepApartPairs', 'pairTogetherPairs',
                 'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
                 'checklistTitle', 'checklistItems',
-                'createdBy', 'createdAt', 'updatedBy', 'updatedAt',
-                'settings', 'students', 'roster', 'recentPairs', 'spotlightPool', 'theme', 'maxPasses'
+                'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+              ])
+              && incoming().diff(existing()).changedKeys().hasOnly([
+                'id', 'workspaceId', 'name', 'order', 'quickSize', 'quickCount', 'forceExactCount',
+                'groups', 'passQueue', 'floorPlan', 'keepApartPairs', 'pairTogetherPairs',
+                'recentPairKeys', 'spotlightCalledIds', 'spotlightDeckMode', 'passStoplight',
+                'checklistTitle', 'checklistItems',
+                'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
               ])
             )
           );
@@ -492,9 +515,9 @@ service cloud.firestore {
             && isValidId(sectionId)
             && isValidId(studentId)
             && isValidStudent(incoming(), workspaceId, sectionId, studentId)
-            && (!('id' in existing()) ? incoming().id == studentId : incoming().id == existing().id)
-            && (!('workspaceId' in existing()) ? incoming().workspaceId == workspaceId : incoming().workspaceId == existing().workspaceId)
-            && (!('sectionId' in existing()) ? incoming().sectionId == sectionId : incoming().sectionId == existing().sectionId)
+            && (!('id' in existing()) || existing().id != studentId || incoming().id == existing().id)
+            && (!('workspaceId' in existing()) || existing().workspaceId != workspaceId || incoming().workspaceId == existing().workspaceId)
+            && (!('sectionId' in existing()) || existing().sectionId != sectionId || incoming().sectionId == existing().sectionId)
             && (!('createdBy' in existing()) || !(existing().createdBy is string) || existing().createdBy.size() < 3 || existing().createdBy.size() > 256 ? incoming().createdBy == request.auth.token.email.lower() : incoming().createdBy == existing().createdBy)
             && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
             && incoming().updatedAt == request.time
@@ -514,23 +537,16 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['stateId', 'gender', 'pronouns', 'guardians', 'updatedBy', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'stateId', 'gender', 'pronouns', 'guardians', 'updatedBy', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'badgeCode', 'stateId', 'gender', 'pronouns', 'guardians', 'updatedBy', 'updatedAt']) ||
-              // Self-heal legacy/malformed student docs only when missing required fields or malformed types
+              // Self-heal any legacy or malformed student doc while removing legacy keys
               (
-                (
-                  !('id' in existing()) ||
-                  !('workspaceId' in existing()) ||
-                  !('sectionId' in existing()) ||
-                  !('createdBy' in existing()) ||
-                  !(existing().createdBy is string) ||
-                  existing().createdBy.size() < 3 ||
-                  existing().createdBy.size() > 256 ||
-                  !('createdAt' in existing()) ||
-                  !(existing().createdAt is timestamp) ||
-                  !(existing().passesUsed is int) ||
-                  !('outTimestamp' in existing()) ||
-                  !(existing().outTimestamp is int || existing().outTimestamp is float)
-                )
-                && incoming().diff(existing()).affectedKeys().hasOnly([
+                !isValidStudentStructure(existing(), workspaceId, sectionId, studentId)
+                && incoming().diff(existing()).addedKeys().hasOnly([
+                  'id', 'workspaceId', 'sectionId', 'name', 'present',
+                  'attendanceStatus', 'badgeCode', 'stateId', 'gender', 'pronouns', 'guardians',
+                  'activeDestination', 'passesUsed', 'outTimestamp',
+                  'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+                ])
+                && incoming().diff(existing()).changedKeys().hasOnly([
                   'id', 'workspaceId', 'sectionId', 'name', 'present',
                   'attendanceStatus', 'badgeCode', 'stateId', 'gender', 'pronouns', 'guardians',
                   'activeDestination', 'passesUsed', 'outTimestamp',

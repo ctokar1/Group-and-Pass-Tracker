@@ -217,7 +217,9 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
 
     students.forEach((st) => {
       const isOut = st.outTimestamp > 0;
-      const activeDur = isOut
+      const matchesDate = !dateFilter || toLocalDateKey(st.outTimestamp) === dateFilter;
+      const includeActive = isOut && matchesDate;
+      const activeDur = includeActive
         ? Math.max(0, Math.round((nowMs - st.outTimestamp) / 1000))
         : 0;
       map.set(st.id, {
@@ -226,12 +228,12 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
         sectionId: st.sectionId,
         sectionName: section?.name || 'Current Period',
         passesUsed: st.passesUsed,
-        tripsCount: isOut ? 1 : 0,
+        tripsCount: includeActive ? 1 : 0,
         completedCount: 0,
         totalSeconds: activeDur,
         avgSeconds: 0,
-        lastTakenMs: isOut ? st.outTimestamp : null,
-        isActive: isOut,
+        lastTakenMs: includeActive ? st.outTimestamp : null,
+        isActive: includeActive,
         activeDurationSeconds: activeDur,
         activeStudent: st,
       });
@@ -672,7 +674,9 @@ export const PassHistoryTab: React.FC<PassHistoryTabProps> = ({
                             {row.isActive && row.activeStudent && (
                               <button
                                 type="button"
-                                onClick={() => void onReturnStudent(row.activeStudent!)}
+                                onClick={() =>
+                                  void onReturnStudent(row.activeStudent!).catch(() => undefined)
+                                }
                                 className="min-h-[34px] inline-flex items-center gap-1 px-3 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs rounded-lg cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />

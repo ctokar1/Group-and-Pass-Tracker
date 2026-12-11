@@ -137,6 +137,30 @@ interface DocumentPictureInPictureApi {
   requestWindow: (options?: { width?: number; height?: number }) => Promise<Window>;
 }
 
+function formatToastError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (!raw) return 'Could not save changes. Please try again.';
+  try {
+    const parsed = JSON.parse(raw) as { error?: unknown };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      const msg = parsed.error.trim();
+      if (/missing or insufficient permissions/i.test(msg)) {
+        return 'Permission denied — could not save changes. Please verify your sign-in and try again.';
+      }
+      if (/quota exceeded/i.test(msg)) {
+        return 'Daily Firestore quota reached. Please try again later.';
+      }
+      return msg;
+    }
+  } catch {
+    // plain non-JSON error message
+  }
+  if (/missing or insufficient permissions/i.test(raw)) {
+    return 'Permission denied — could not save changes. Please verify your sign-in and try again.';
+  }
+  return raw;
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -1049,8 +1073,8 @@ export default function App() {
         setSpotlightWinner(null);
         showToast(`Auto-switched to ${targetSection.name} for upcoming bell`);
       } catch (err) {
-        const errorObj = err instanceof Error ? err : new Error(String(err));
-        showToast(errorObj.message, 'error');
+        console.error('Bell auto-switch failed:', err);
+        showToast(formatToastError(err), 'error');
       }
     })();
   }, [
@@ -1072,7 +1096,8 @@ export default function App() {
     } catch (err) {
       const errorObj = err instanceof Error ? err : new Error(String(err));
       console.error('Firestore sync action failed:', errorObj);
-      showToast(errorObj.message, 'error');
+      showToast(formatToastError(errorObj), 'error');
+      throw errorObj;
     } finally {
       setSyncing(false);
     }
@@ -1365,7 +1390,7 @@ export default function App() {
       await setActiveSection(secId, teacherEmail);
       setSpotlightWinner(null);
       if (target) showToast(`Switched to ${target.name}`);
-    });
+    }).catch(() => undefined);
   };
 
   const handleCreateSection = async (name: string) => {
@@ -1449,7 +1474,7 @@ export default function App() {
         },
         teacherEmail
       );
-    });
+    }).catch(() => undefined);
   };
 
   const handleSelectQuickCount = (count: number) => {
@@ -1465,7 +1490,7 @@ export default function App() {
         },
         teacherEmail
       );
-    });
+    }).catch(() => undefined);
   };
 
   const handleToggleForceCount = (forced: boolean) => {
@@ -1480,7 +1505,7 @@ export default function App() {
         },
         teacherEmail
       );
-    });
+    }).catch(() => undefined);
   };
 
   const handleGenerateGroups = () => {
@@ -1511,7 +1536,7 @@ export default function App() {
         );
         showToast('Shuffled color groups!');
       }
-    );
+    ).catch(() => undefined);
   };
 
   const handleRotateRoles = () => {
@@ -1523,7 +1548,7 @@ export default function App() {
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
       showToast('Rotated classroom roles!');
-    });
+    }).catch(() => undefined);
   };
 
   const handleClearRoles = () => {
@@ -1532,7 +1557,7 @@ export default function App() {
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
       showToast('Removed classroom roles from all tables');
-    });
+    }).catch(() => undefined);
   };
 
   const handleRemoveStudentRole = (groupId: string, studentId: string) => {
@@ -1545,7 +1570,7 @@ export default function App() {
     });
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
-    });
+    }).catch(() => undefined);
   };
 
   const handleToggleLockStudent = (groupId: string, studentId: string) => {
@@ -1560,7 +1585,7 @@ export default function App() {
     });
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
-    });
+    }).catch(() => undefined);
   };
 
   const handleAdjustGroupPoints = (groupId: string, delta: number) => {
@@ -1572,7 +1597,7 @@ export default function App() {
     );
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
-    });
+    }).catch(() => undefined);
   };
 
   const handleResetAllGroupPoints = () => {
@@ -1581,7 +1606,7 @@ export default function App() {
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
       showToast('Reset all table points to 0');
-    });
+    }).catch(() => undefined);
   };
 
   const handleSaveFloorPlan = async (layout: FloorPlanLayout) => {
@@ -1619,7 +1644,7 @@ export default function App() {
         teacherEmail
       );
       showToast(enabled ? 'Auto-assign roles enabled' : 'Auto-assign roles disabled');
-    });
+    }).catch(() => undefined);
   };
 
   const handleToggleAvoidRecentPairs = (enabled: boolean) => {
@@ -1629,7 +1654,7 @@ export default function App() {
         teacherEmail
       );
       showToast(enabled ? 'Pairing memory enabled' : 'Pairing memory disabled');
-    });
+    }).catch(() => undefined);
   };
 
   const handleUpdateSpotlightDeck = async (patch: {
@@ -1662,7 +1687,7 @@ export default function App() {
     });
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
-    });
+    }).catch(() => undefined);
   };
 
   const handleRemoveStudentFromGroup = (groupId: string, studentId: string) => {
@@ -1680,7 +1705,7 @@ export default function App() {
     });
     void applyOptimisticSectionUpdate(activeSection.id, { groups: nextGroups }, async () => {
       await updateSectionGroups(activeSection.id, nextGroups, teacherEmail);
-    });
+    }).catch(() => undefined);
   };
 
   const handleAddStudent = async (name: string, badgeCode: string = '') => {
@@ -2573,8 +2598,12 @@ export default function App() {
             setLiveChecklistSidebar(next);
             persistLiveDisplay({ showChecklistSidebar: next });
           }}
-          onToggleChecklistItem={(id) => void handleToggleChecklistItem(id)}
-          onResetChecklistChecks={() => void handleResetChecklistChecks()}
+          onToggleChecklistItem={(id) =>
+            void handleToggleChecklistItem(id).catch(() => undefined)
+          }
+          onResetChecklistChecks={() =>
+            void handleResetChecklistChecks().catch(() => undefined)
+          }
           controllerConnected={controllerConnected}
           controllerUrl={controllerUrl}
           fullAppUrl={fullAppUrl}
@@ -2896,7 +2925,7 @@ export default function App() {
             onOpenStudentHistory={openStudentDocHistory}
             onOpenStudentHistoryTarget={openStudentHistory}
             onEditLog={setEditingLog}
-            onDeleteLog={(log) => void handleDeleteLog(log)}
+            onDeleteLog={(log) => void handleDeleteLog(log).catch(() => undefined)}
             onOpenClearHistory={() => setClearHistoryOpen(true)}
             onOpenReferralEmail={(ctx) =>
               openReferralModal(
@@ -2956,7 +2985,7 @@ export default function App() {
             <ChecklistDisplay
               mode="sidebar"
               section={activeSection}
-              onToggleItem={(id) => void handleToggleChecklistItem(id)}
+              onToggleItem={(id) => void handleToggleChecklistItem(id).catch(() => undefined)}
               onExpandFullScreen={() => {
                 setProjectorOpen(false);
                 setChecklistPresentationOpen(true);
@@ -3149,7 +3178,7 @@ export default function App() {
             <ChecklistDisplay
               mode="sidebar"
               section={activeSection}
-              onToggleItem={(id) => void handleToggleChecklistItem(id)}
+              onToggleItem={(id) => void handleToggleChecklistItem(id).catch(() => undefined)}
               onExpandFullScreen={() => {
                 setFullScreenPassOpen(false);
                 setChecklistPresentationOpen(true);
@@ -3182,8 +3211,8 @@ export default function App() {
               setLiveTextScale(next);
               persistLiveDisplay({ textScale: next });
             }}
-            onToggleItem={(id) => void handleToggleChecklistItem(id)}
-            onResetChecks={() => void handleResetChecklistChecks()}
+            onToggleItem={(id) => void handleToggleChecklistItem(id).catch(() => undefined)}
+            onResetChecks={() => void handleResetChecklistChecks().catch(() => undefined)}
             showInlineExit
             onClose={() => setChecklistPresentationOpen(false)}
           />

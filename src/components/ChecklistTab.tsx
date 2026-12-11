@@ -53,25 +53,53 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
   const activeSectionIdRef = useRef<string | undefined>(section?.id);
   activeSectionIdRef.current = section?.id;
 
-  // Sync drafts when switching periods or receiving remote updates
-  useEffect(() => {
-    setTitleDraft(section?.checklistTitle?.trim() || "Today's Checklist");
-    setItemsDraft(section?.checklistItems || []);
-  }, [section?.id, section?.checklistTitle, section?.checklistItems]);
-
   const savedTitle = section?.checklistTitle?.trim() || "Today's Checklist";
   const savedItems = section?.checklistItems || [];
+  const savedItemsJson = JSON.stringify(savedItems);
+
+  const lastSyncedSectionIdRef = useRef<string | undefined>(section?.id);
+  const prevSavedTitleRef = useRef<string>(savedTitle);
+  const prevSavedItemsJsonRef = useRef<string>(savedItemsJson);
+
+  // Sync drafts on section switch or clean remote updates without clobbering active edits
+  useEffect(() => {
+    if (lastSyncedSectionIdRef.current !== section?.id) {
+      lastSyncedSectionIdRef.current = section?.id;
+      prevSavedTitleRef.current = savedTitle;
+      prevSavedItemsJsonRef.current = savedItemsJson;
+      setTitleDraft(savedTitle);
+      setItemsDraft(savedItems);
+      return;
+    }
+
+    if (savedTitle !== prevSavedTitleRef.current) {
+      setTitleDraft((curr) =>
+        curr.trim() === prevSavedTitleRef.current ? savedTitle : curr
+      );
+      prevSavedTitleRef.current = savedTitle;
+    }
+
+    if (savedItemsJson !== prevSavedItemsJsonRef.current) {
+      if (!saving) {
+        setItemsDraft((curr) =>
+          JSON.stringify(curr) === prevSavedItemsJsonRef.current ? savedItems : curr
+        );
+      }
+      prevSavedItemsJsonRef.current = savedItemsJson;
+    }
+  }, [section?.id, savedTitle, savedItems, savedItemsJson, saving]);
+
   const hasUnsavedChanges =
     titleDraft.trim() !== savedTitle ||
-    JSON.stringify(itemsDraft) !== JSON.stringify(savedItems);
+    JSON.stringify(itemsDraft) !== savedItemsJson;
 
   const persist = async (
     nextTitle: string,
     nextItems: ChecklistItem[],
     targetSectionId: string | undefined = section?.id,
     fields: 'both' | 'title' | 'items' = 'both'
-  ) => {
-    if (!targetSectionId || targetSectionId !== activeSectionIdRef.current) return;
+  ): Promise<boolean> => {
+    if (!targetSectionId || targetSectionId !== activeSectionIdRef.current) return false;
     const patch: { checklistTitle?: string; checklistItems?: ChecklistItem[] } = {};
     if (fields === 'both' || fields === 'title') {
       patch.checklistTitle = nextTitle.trim() || "Today's Checklist";
@@ -82,6 +110,9 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
     setSaving(true);
     try {
       await onSaveChecklist(targetSectionId, patch);
+      return true;
+    } catch {
+      return false;
     } finally {
       setSaving(false);
     }
@@ -89,7 +120,7 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
 
   const handleAddSingleItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!section) return;
+    if (!section || saving) return;
     const rawLines = newItemText
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -99,43 +130,59 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
     const available = Math.max(0, 20 - itemsDraft.length);
     if (available === 0) return;
 
+    const prevItems = itemsDraft;
     const additions: ChecklistItem[] = rawLines.slice(0, available).map((text, idx) => ({
       id: `chk_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       text: text.slice(0, 200),
       done: false,
     }));
-    const nextItems = [...itemsDraft, ...additions];
+    const nextItems = [...prevItems, ...additions];
     setItemsDraft(nextItems);
-    setNewItemText('');
-    await persist(titleDraft, nextItems, section.id, 'items');
+    const ok = await persist(titleDraft, nextItems, section.id, 'items');
+    if (ok) {
+      setNewItemText('');
+    } else if (activeSectionIdRef.current === section.id) {
+      setItemsDraft(prevItems);
+    }
   };
 
   const handleBulkAdd = async () => {
-    if (!section) return;
+    if (!section || saving) return;
     const lines = bulkText
       .split(/\r?\n/)
       .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
       .filter(Boolean);
     if (lines.length === 0) return;
     const available = Math.max(0, 20 - itemsDraft.length);
+    if (available === 0) return;
+    const prevItems = itemsDraft;
     const additions: ChecklistItem[] = lines.slice(0, available).map((text, idx) => ({
       id: `chk_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       text: text.slice(0, 200),
       done: false,
     }));
-    const nextItems = [...itemsDraft, ...additions];
+    const nextItems = [...prevItems, ...additions];
     setItemsDraft(nextItems);
-    setBulkText('');
-    setBulkOpen(false);
-    await persist(titleDraft, nextItems, section.id, 'items');
+    const ok = await persist(titleDraft, nextItems, section.id, 'items');
+    if (ok) {
+      setBulkText('');
+      setBulkOpen(false);
+    } else if (activeSectionIdRef.current === section.id) {
+      setItemsDraft(prevItems);
+    }
   };
 
   const handleToggleItemDone = async (id: string) => {
-    const nextItems = itemsDraft.map((item) =>
+    const prevItems = itemsDraft;
+    const targetId = section?.id;
+    const nextItems = prevItems.map((item) =>
       item.id === id ? { ...item, done: !item.done } : item
     );
     setItemsDraft(nextItems);
-    await persist(titleDraft, nextItems, section?.id, 'items');
+    const ok = await persist(titleDraft, nextItems, targetId, 'items');
+    if (!ok && activeSectionIdRef.current === targetId) {
+      setItemsDraft(prevItems);
+    }
   };
 
   const handleItemTextChange = (id: string, value: string) => {
@@ -146,41 +193,77 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
 
   const handleItemBlur = async (blurredSectionId: string | undefined) => {
     if (!blurredSectionId || blurredSectionId !== activeSectionIdRef.current) return;
-    const cleaned = itemsDraft
+    const prevItems = itemsDraft;
+    const cleaned = prevItems
       .map((item) => ({ ...item, text: item.text.trim() }))
       .filter((item) => item.text.length > 0);
     setItemsDraft(cleaned);
-    if (JSON.stringify(cleaned) !== JSON.stringify(savedItems)) {
-      await persist(titleDraft, cleaned, blurredSectionId, 'items');
+    if (JSON.stringify(cleaned) !== savedItemsJson) {
+      const ok = await persist(titleDraft, cleaned, blurredSectionId, 'items');
+      if (!ok && activeSectionIdRef.current === blurredSectionId) {
+        setItemsDraft(prevItems);
+      }
     }
   };
 
   const handleMoveItem = async (idx: number, delta: -1 | 1) => {
     const target = idx + delta;
     if (target < 0 || target >= itemsDraft.length) return;
-    const nextItems = [...itemsDraft];
+    const prevItems = itemsDraft;
+    const targetId = section?.id;
+    const nextItems = [...prevItems];
     const [moved] = nextItems.splice(idx, 1);
     nextItems.splice(target, 0, moved);
     setItemsDraft(nextItems);
-    await persist(titleDraft, nextItems, section?.id, 'items');
+    const ok = await persist(titleDraft, nextItems, targetId, 'items');
+    if (!ok && activeSectionIdRef.current === targetId) {
+      setItemsDraft(prevItems);
+    }
   };
 
   const handleDeleteItem = async (id: string) => {
-    const nextItems = itemsDraft.filter((item) => item.id !== id);
+    const prevItems = itemsDraft;
+    const targetId = section?.id;
+    const nextItems = prevItems.filter((item) => item.id !== id);
     setItemsDraft(nextItems);
-    await persist(titleDraft, nextItems, section?.id, 'items');
+    const ok = await persist(titleDraft, nextItems, targetId, 'items');
+    if (!ok && activeSectionIdRef.current === targetId) {
+      setItemsDraft(prevItems);
+    }
   };
 
   const handleUncheckAll = async () => {
-    const nextItems = itemsDraft.map((item) => ({ ...item, done: false }));
+    const prevItems = itemsDraft;
+    const targetId = section?.id;
+    const nextItems = prevItems.map((item) => ({ ...item, done: false }));
     setItemsDraft(nextItems);
-    await persist(titleDraft, nextItems, section?.id, 'items');
+    const ok = await persist(titleDraft, nextItems, targetId, 'items');
+    if (!ok && activeSectionIdRef.current === targetId) {
+      setItemsDraft(prevItems);
+    }
   };
 
   const handleClearCompleted = async () => {
-    const nextItems = itemsDraft.filter((item) => !item.done);
+    const prevItems = itemsDraft;
+    const targetId = section?.id;
+    const nextItems = prevItems.filter((item) => !item.done);
     setItemsDraft(nextItems);
-    await persist(titleDraft, nextItems, section?.id, 'items');
+    const ok = await persist(titleDraft, nextItems, targetId, 'items');
+    if (!ok && activeSectionIdRef.current === targetId) {
+      setItemsDraft(prevItems);
+    }
+  };
+
+  const handleCopyToAll = async () => {
+    if (saving || itemsDraft.length === 0) return;
+    setSaving(true);
+    try {
+      await onCopyChecklistToAll(titleDraft.trim() || "Today's Checklist", itemsDraft);
+    } catch {
+      // toast surfaced by parent
+    } finally {
+      setSaving(false);
+    }
   };
 
   const completedCount = itemsDraft.filter((item) => item.done).length;
@@ -285,7 +368,7 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
               <button
                 type="button"
                 disabled={saving || itemsDraft.length === 0}
-                onClick={() => void onCopyChecklistToAll(titleDraft.trim() || "Today's Checklist", itemsDraft)}
+                onClick={() => void handleCopyToAll()}
                 className="min-h-[42px] px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 border border-slate-700 rounded-xl font-bold text-sm flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed transition-colors"
                 title="Copy this checklist to every class period"
               >

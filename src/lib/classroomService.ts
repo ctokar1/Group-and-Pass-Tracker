@@ -966,8 +966,8 @@ async function updateStudentWithAutoHeal(
         existingSnap.exists()
       );
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Student auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1020,8 +1020,8 @@ async function updateSectionWithAutoHeal(
         false
       );
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Section auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1299,8 +1299,8 @@ export async function ensureWorkspaceAndSeed(teacherEmail: string): Promise<void
       if (sectionNeedsHeal(rawData, sDoc.id)) {
         try {
           await healSectionDocument(sDoc.ref, rawData, sDoc.id, idx, email, undefined, true);
-        } catch {
-          // never block workspace load if a background heal fails
+        } catch (healErr) {
+          console.error(`Background section heal failed for ${sDoc.id}:`, healErr);
         }
       }
     }
@@ -1458,34 +1458,82 @@ export function subscribePassLogs(
   );
 }
 
-export async function setActiveSection(sectionId: string, teacherEmail: string): Promise<void> {
-  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
-  const cleanSectionId = sanitizeId(sectionId, 'sec');
+function buildCleanWorkspacePayload(
+  raw: Record<string, unknown>,
+  email: string,
+  forceFreshCreate: boolean = false
+): Record<string, unknown> {
+  const validExistingCreator =
+    !forceFreshCreate &&
+    typeof raw.createdBy === 'string' &&
+    raw.createdBy.trim().length >= 3 &&
+    raw.createdBy.length <= LIMITS.EMAIL_MAX
+      ? raw.createdBy
+      : email;
+
+  const validExistingCreatedAt =
+    !forceFreshCreate && isFirestoreTimestamp(raw.createdAt)
+      ? raw.createdAt
+      : serverTimestamp();
+
+  const rawActiveId =
+    typeof raw.activeSectionId === 'string' && raw.activeSectionId.trim().length > 0
+      ? sanitizeId(raw.activeSectionId, 'sec')
+      : PRESET_CLASSES[0].id;
+
+  const out: Record<string, unknown> = {
+    id: WORKSPACE_ID,
+    activeSectionId: rawActiveId,
+    createdBy: validExistingCreator,
+    updatedBy: email,
+    createdAt: validExistingCreatedAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (raw.settings && typeof raw.settings === 'object') {
+    out.settings = sanitizeWorkspaceSettings(raw.settings as Partial<AppSettings>);
+  }
+  if (raw.liveDisplay && typeof raw.liveDisplay === 'object') {
+    out.liveDisplay = sanitizeLiveDisplay(raw.liveDisplay as Partial<LiveDisplayConfig>);
+  }
+
+  return out;
+}
+
+async function updateWorkspaceWithAutoHeal(
+  patch: Record<string, unknown>,
+  email: string
+): Promise<void> {
   const workspaceRef = doc(db, 'workspaces', WORKSPACE_ID);
+  const fullPatch: Record<string, unknown> = {
+    ...patch,
+    updatedBy: email,
+    updatedAt: serverTimestamp(),
+  };
   try {
-    await updateDoc(workspaceRef, {
-      activeSectionId: cleanSectionId,
-      updatedBy: email,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(workspaceRef, fullPatch);
   } catch (error) {
     try {
       const snap = await getDoc(workspaceRef);
-      if (snap.exists()) {
-        const ws = snap.data() as WorkspaceDoc;
-        await updateDoc(workspaceRef, {
-          activeSectionId: cleanSectionId,
-          settings: sanitizeWorkspaceSettings(ws.settings),
-          updatedBy: email,
-          updatedAt: serverTimestamp(),
-        });
-        return;
-      }
-    } catch {
-      // fall through to standard error reporting
+      const raw = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+      const cleanDoc = buildCleanWorkspacePayload(
+        { ...raw, ...fullPatch },
+        email,
+        !snap.exists()
+      );
+      await setDoc(workspaceRef, cleanDoc);
+      return;
+    } catch (healErr) {
+      console.error(`Workspace auto-heal failed for ${WORKSPACE_PATH}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, WORKSPACE_PATH);
   }
+}
+
+export async function setActiveSection(sectionId: string, teacherEmail: string): Promise<void> {
+  const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
+  const cleanSectionId = sanitizeId(sectionId, 'sec');
+  await updateWorkspaceWithAutoHeal({ activeSectionId: cleanSectionId }, email);
 }
 
 export async function updateWorkspaceSettings(
@@ -1494,15 +1542,7 @@ export async function updateWorkspaceSettings(
 ): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
   const clean = sanitizeWorkspaceSettings(settings);
-  try {
-    await updateDoc(doc(db, 'workspaces', WORKSPACE_ID), {
-      settings: clean,
-      updatedBy: email,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, WORKSPACE_PATH);
-  }
+  await updateWorkspaceWithAutoHeal({ settings: clean }, email);
 }
 
 export function sanitizeLiveDisplay(raw: Partial<LiveDisplayConfig>): LiveDisplayConfig {
@@ -1587,15 +1627,7 @@ export async function updateWorkspaceLiveDisplay(
 ): Promise<void> {
   const email = teacherEmail.trim().toLowerCase().slice(0, LIMITS.EMAIL_MAX);
   const clean = sanitizeLiveDisplay(liveDisplay);
-  try {
-    await updateDoc(doc(db, 'workspaces', WORKSPACE_ID), {
-      liveDisplay: clean,
-      updatedBy: email,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, WORKSPACE_PATH);
-  }
+  await updateWorkspaceWithAutoHeal({ liveDisplay: clean }, email);
 }
 
 export async function createSection(
@@ -2026,8 +2058,8 @@ export async function markStudentAbsentAndRemoveFromGroups(
         email
       );
       return;
-    } catch {
-      // fall through
+    } catch (healErr) {
+      console.error(`Absent/group removal auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2387,8 +2419,8 @@ export async function deleteStudent(
         await updateSectionWithAutoHeal(sectionId, sectionCleanPatch, email);
       }
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Delete student auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -2508,8 +2540,8 @@ export async function issueStudentPass(
       }
       await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Issue pass auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2571,8 +2603,8 @@ export async function returnStudentPass(
       await updateStudentWithAutoHeal(sectionId, student.id, studentPatch, email);
       await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Return pass auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2626,8 +2658,8 @@ export async function adjustStudentPassCount(
       await updateStudentWithAutoHeal(sectionId, student.id, studentPatch, email);
       await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Adjust pass count auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2780,8 +2812,8 @@ export async function resetQuarterPasses(
       }
       await setDoc(doc(db, PASS_LOGS_PATH, logId), logPayload);
       return;
-    } catch {
-      // fall through to standard error reporting
+    } catch (healErr) {
+      console.error(`Quarter pass reset auto-heal failed for ${path}:`, healErr);
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

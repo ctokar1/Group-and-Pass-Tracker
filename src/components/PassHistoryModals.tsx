@@ -189,6 +189,8 @@ export const EditPassLogModal: React.FC<EditPassLogModalProps> = ({
           : undefined
       );
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }
@@ -200,6 +202,8 @@ export const EditPassLogModal: React.FC<EditPassLogModalProps> = ({
     try {
       await onDelete(log);
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }
@@ -536,6 +540,8 @@ export const ClearHistoryModal: React.FC<ClearHistoryModalProps> = ({
     try {
       await onConfirmClear(scope);
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setClearing(false);
     }

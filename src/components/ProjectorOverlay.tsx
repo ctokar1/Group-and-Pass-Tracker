@@ -480,7 +480,9 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
           const nextCalled = Array.from(new Set([...baseCalled, candidate.studentId]));
           localCalledIdsRef.current = nextCalled;
           setLocalCalledIds(nextCalled);
-          void onUpdateSpotlightDeckRef.current({ spotlightCalledIds: nextCalled });
+          void Promise.resolve(
+            onUpdateSpotlightDeckRef.current({ spotlightCalledIds: nextCalled })
+          ).catch(() => undefined);
         }
         onSpotlightWinnerRef.current({
           studentId: candidate.studentId,
@@ -696,7 +698,9 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
       );
       localCalledIdsRef.current = nextCalled;
       setLocalCalledIds(nextCalled);
-      void onUpdateSpotlightDeck({ spotlightCalledIds: nextCalled });
+      void Promise.resolve(
+        onUpdateSpotlightDeck({ spotlightCalledIds: nextCalled })
+      ).catch(() => undefined);
     }
     handleCloseWinner();
   };
@@ -705,13 +709,17 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
     const nextMode = !localDeckModeRef.current;
     localDeckModeRef.current = nextMode;
     setLocalDeckMode(nextMode);
-    void onUpdateSpotlightDeck({ spotlightDeckMode: nextMode });
+    void Promise.resolve(
+      onUpdateSpotlightDeck({ spotlightDeckMode: nextMode })
+    ).catch(() => undefined);
   };
 
   const handleResetDeck = () => {
     localCalledIdsRef.current = [];
     setLocalCalledIds([]);
-    void onUpdateSpotlightDeck({ spotlightCalledIds: [] });
+    void Promise.resolve(
+      onUpdateSpotlightDeck({ spotlightCalledIds: [] })
+    ).catch(() => undefined);
   };
 
   const innerView = (
@@ -1245,7 +1253,7 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
             {absentStudents.map((st) => (
               <button
                 key={st.id}
-                onClick={() => void onRestorePresentStudent(st)}
+                onClick={() => void onRestorePresentStudent(st).catch(() => undefined)}
                 className="px-2.5 py-1 bg-slate-950 hover:bg-emerald-950/60 border border-slate-700 hover:border-emerald-500/60 rounded-lg text-xs font-bold text-slate-200 hover:text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors"
                 title={`Mark ${st.name} present again`}
               >
@@ -1489,7 +1497,9 @@ export const ProjectorOverlay: React.FC<ProjectorOverlayProps> = React.memo(({
                               <ArrowLeftRight style={{ width: `${iconBtnPx}px`, height: `${iconBtnPx}px` }} />
                             </button>
                             <button
-                              onClick={() => void onRemoveAbsentFromGroups(st)}
+                              onClick={() =>
+                                void onRemoveAbsentFromGroups(st).catch(() => undefined)
+                              }
                               className={`p-1 rounded cursor-pointer ${
                                 isHighlighted
                                   ? 'text-black/70 hover:text-rose-800'

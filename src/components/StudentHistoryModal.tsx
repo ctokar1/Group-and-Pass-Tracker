@@ -344,7 +344,7 @@ export const StudentHistoryModal: React.FC<StudentHistoryModalProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {isCurrentlyOut && liveStudent && onReturnStudent && (
               <button
-                onClick={() => void onReturnStudent(liveStudent)}
+                onClick={() => void onReturnStudent(liveStudent).catch(() => undefined)}
                 className="px-3 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />

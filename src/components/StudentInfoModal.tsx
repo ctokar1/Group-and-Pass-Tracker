@@ -137,6 +137,8 @@ export const StudentInfoModal: React.FC<StudentInfoModalProps> = ({
         guardians: cleanGuardians,
       });
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }

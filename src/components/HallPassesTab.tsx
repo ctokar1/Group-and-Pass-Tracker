@@ -128,11 +128,14 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
 
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const runAction = async (fn: () => Promise<void>) => {
-    if (busy) return;
+  const runAction = async (fn: () => Promise<void>): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     try {
       await fn();
+      return true;
+    } catch {
+      return false;
     } finally {
       setBusy(false);
     }
@@ -469,9 +472,10 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => void onUpdatePassStoplight(opt.id)}
+                      disabled={busy}
+                      onClick={() => void runAction(() => onUpdatePassStoplight(opt.id))}
                       aria-pressed={active}
-                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-semibold border flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-wait ${
                         active
                           ? activeBtnClass
                           : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
@@ -672,9 +676,9 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                   onClick={() => {
                     const targetId = queuePickerId || eligibleToQueue[0]?.id;
                     if (targetId) {
-                      void runAction(() => onAddToQueue(targetId)).then(() =>
-                        setQueuePickerId('')
-                      );
+                      void runAction(() => onAddToQueue(targetId)).then((ok) => {
+                        if (ok) setQueuePickerId('');
+                      });
                     }
                   }}
                   disabled={busy || eligibleToQueue.length === 0}
@@ -835,8 +839,8 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => onAdjustPassCount(st, 1)}
-                            disabled={passesRemaining <= 0}
+                            onClick={() => void runAction(() => onAdjustPassCount(st, 1))}
+                            disabled={busy || passesRemaining <= 0}
                             className="w-9 h-9 bg-slate-950 hover:bg-slate-800 border border-slate-800 disabled:opacity-35 text-slate-200 hover:text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
                             title="Use 1 pass"
                             aria-label={`Remove 1 pass for ${st.name}`}
@@ -845,8 +849,8 @@ export const HallPassesTab: React.FC<HallPassesTabProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onAdjustPassCount(st, -1)}
-                            disabled={passesRemaining >= maxPasses}
+                            onClick={() => void runAction(() => onAdjustPassCount(st, -1))}
+                            disabled={busy || passesRemaining >= maxPasses}
                             className="w-9 h-9 bg-slate-950 hover:bg-slate-800 border border-slate-800 disabled:opacity-35 text-slate-200 hover:text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
                             title="Restore 1 pass"
                             aria-label={`Restore 1 pass for ${st.name}`}

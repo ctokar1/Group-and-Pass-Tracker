@@ -107,14 +107,23 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
 
   const submitRename = async () => {
     if (!trimmedRename || renameUnchanged) return;
-    await onRenameSection(trimmedRename);
+    try {
+      await onRenameSection(trimmedRename);
+    } catch {
+      // toast surfaced by parent
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    await onImportBackup(file);
-    e.target.value = '';
+    try {
+      await onImportBackup(file);
+    } catch {
+      // toast surfaced by parent
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const keepApartPairs = section?.keepApartPairs || [];
@@ -124,18 +133,22 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
   const handleAddRule = async (type: 'apart' | 'together') => {
     if (!studentAId || !studentBId || studentAId === studentBId) return;
     const key = makePairKey(studentAId, studentBId);
-    if (type === 'apart') {
-      if (keepApartPairs.includes(key)) return;
-      await onUpdatePairRules({
-        keepApartPairs: [...keepApartPairs, key],
-        pairTogetherPairs: pairTogetherPairs.filter((k) => k !== key),
-      });
-    } else {
-      if (pairTogetherPairs.includes(key)) return;
-      await onUpdatePairRules({
-        pairTogetherPairs: [...pairTogetherPairs, key],
-        keepApartPairs: keepApartPairs.filter((k) => k !== key),
-      });
+    try {
+      if (type === 'apart') {
+        if (keepApartPairs.includes(key)) return;
+        await onUpdatePairRules({
+          keepApartPairs: [...keepApartPairs, key],
+          pairTogetherPairs: pairTogetherPairs.filter((k) => k !== key),
+        });
+      } else {
+        if (pairTogetherPairs.includes(key)) return;
+        await onUpdatePairRules({
+          pairTogetherPairs: [...pairTogetherPairs, key],
+          keepApartPairs: keepApartPairs.filter((k) => k !== key),
+        });
+      }
+    } catch {
+      // toast surfaced by parent
     }
   };
 
@@ -288,7 +301,9 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
             {recentPairCount > 0 && (
               <button
                 type="button"
-                onClick={() => void onUpdatePairRules({ recentPairKeys: [] })}
+                onClick={() =>
+                  void onUpdatePairRules({ recentPairKeys: [] }).catch(() => undefined)
+                }
                 className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-rose-300 font-bold text-xs rounded-xl border border-slate-700 cursor-pointer"
               >
                 Clear Memory
@@ -373,7 +388,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                       onClick={() =>
                         void onUpdatePairRules({
                           keepApartPairs: keepApartPairs.filter((k) => k !== pairKey),
-                        })
+                        }).catch(() => undefined)
                       }
                       className="text-rose-400 hover:text-white cursor-pointer"
                       aria-label={`Remove keep apart rule ${describePair(pairKey)}`}
@@ -406,7 +421,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                       onClick={() =>
                         void onUpdatePairRules({
                           pairTogetherPairs: pairTogetherPairs.filter((k) => k !== pairKey),
-                        })
+                        }).catch(() => undefined)
                       }
                       className="text-emerald-400 hover:text-white cursor-pointer"
                       aria-label={`Remove pair together rule ${describePair(pairKey)}`}
@@ -484,7 +499,7 @@ export const GroupRulesTab: React.FC<GroupRulesTabProps> = ({
                   type="button"
                   onClick={() => {
                     setConfirmDeleteSection(false);
-                    void onDeleteSection();
+                    void onDeleteSection().catch(() => undefined);
                   }}
                   className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-lg cursor-pointer"
                 >

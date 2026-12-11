@@ -128,11 +128,14 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const runAction = async (fn: () => Promise<void>) => {
-    if (busy) return;
+  const runAction = async (fn: () => Promise<void>): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     try {
       await fn();
+      return true;
+    } catch {
+      return false;
     } finally {
       setBusy(false);
     }
@@ -352,7 +355,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
               onClick={() =>
                 void onUpdateMaxConcurrentPasses(
                   maxConcurrentPasses === 0 ? 1 : Math.max(1, maxConcurrentPasses - 1)
-                )
+                ).catch(() => undefined)
               }
               disabled={maxConcurrentPasses === 1}
               className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
@@ -369,7 +372,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
               onClick={() =>
                 void onUpdateMaxConcurrentPasses(
                   maxConcurrentPasses === 0 ? 1 : Math.min(30, maxConcurrentPasses + 1)
-                )
+                ).catch(() => undefined)
               }
               disabled={maxConcurrentPasses >= 30}
               className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed transition-colors"
@@ -381,7 +384,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
             <button
               type="button"
               onClick={() =>
-                void onUpdateMaxConcurrentPasses(maxConcurrentPasses === 0 ? 1 : 0)
+                void onUpdateMaxConcurrentPasses(maxConcurrentPasses === 0 ? 1 : 0).catch(
+                  () => undefined
+                )
               }
               className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 maxConcurrentPasses === 0
@@ -686,15 +691,19 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   e.preventDefault();
                   if (busy) return;
                   if (activePickerStudent && canJoinLineSelected) {
-                    void runAction(() => onAddToQueue(activePickerStudent.id)).then(() => {
-                      setQueuePickerId('');
-                      setQueueSearch('');
+                    void runAction(() => onAddToQueue(activePickerStudent.id)).then((ok) => {
+                      if (ok) {
+                        setQueuePickerId('');
+                        setQueueSearch('');
+                      }
                     });
                   } else if (activePickerStudent && canDirectIssueSelected) {
                     void runAction(() => onIssuePass(activePickerStudent, selectedDestination)).then(
-                      () => {
-                        setQueuePickerId('');
-                        setQueueSearch('');
+                      (ok) => {
+                        if (ok) {
+                          setQueuePickerId('');
+                          setQueueSearch('');
+                        }
                       }
                     );
                   }
@@ -756,9 +765,11 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   onClick={() => {
                     if (activePickerStudent && canDirectIssueSelected) {
                       void runAction(() => onIssuePass(activePickerStudent, selectedDestination)).then(
-                        () => {
-                          setQueuePickerId('');
-                          setQueueSearch('');
+                        (ok) => {
+                          if (ok) {
+                            setQueuePickerId('');
+                            setQueueSearch('');
+                          }
                         }
                       );
                     }
@@ -941,7 +952,7 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
         </div>
 
         {/* RIGHT SIDEBAR: REALISTIC PHYSICAL STOPLIGHT */}
-        <aside className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-between gap-3 min-h-0 overflow-y-auto">
+        <aside className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col items-center gap-2.5 min-h-0 overflow-y-auto">
           <div className="w-full flex items-baseline justify-between gap-2 px-1 shrink-0">
             <h3 className="text-base font-bold text-white whitespace-nowrap">
               Pass Stoplight
@@ -952,12 +963,12 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
           </div>
 
           {/* Physical Vertical Traffic Signal Housing */}
-          <div className="w-full flex flex-col items-center shrink-0 my-auto py-1">
+          <div className="w-full flex-1 min-h-[210px] flex flex-col items-center justify-center py-0.5 shrink-0">
             {/* Signal Top Mounting Bracket */}
-            <div className="w-14 h-2 bg-neutral-800 border-x border-t border-neutral-700 rounded-t-lg shrink-0" />
+            <div className="w-12 h-1.5 bg-neutral-800 border-x border-t border-neutral-700 rounded-t-lg shrink-0" />
 
             {/* Main Black Signal Cabinet */}
-            <div className="relative bg-gradient-to-b from-neutral-900 via-[#080808] to-black border-2 border-neutral-700/90 rounded-[2rem] px-4 py-3 sm:px-5 sm:py-3.5 shadow-2xl flex flex-col items-center justify-center gap-2.5 sm:gap-3">
+            <div className="relative bg-gradient-to-b from-neutral-900 via-[#080808] to-black border-2 border-neutral-700/90 rounded-[1.75rem] px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-2xl flex flex-col items-center justify-center gap-2 sm:gap-2.5 shrink-0">
               {PASS_STOPLIGHT_OPTIONS.map((opt) => {
                 const isActive = stoplight === opt.id;
                 const lensStyle = TRAFFIC_LENS_STYLES[opt.id];
@@ -965,35 +976,36 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                 return (
                   <div
                     key={opt.id}
-                    className="relative p-1 rounded-full bg-black border border-neutral-800 shadow-[inset_0_4px_12px_rgba(0,0,0,0.95)]"
+                    className="relative p-1 rounded-full bg-black border border-neutral-800 shadow-[inset_0_4px_12px_rgba(0,0,0,0.95)] shrink-0"
                   >
                     {/* Top Hood / Visor Arch */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-0.5 left-2 right-2 h-5 rounded-t-full border-t-[5px] border-neutral-700/95"
+                      className="pointer-events-none absolute -top-0.5 left-2 right-2 h-4 rounded-t-full border-t-[4px] border-neutral-700/95"
                     />
 
                     <button
                       type="button"
-                      onClick={() => void onUpdatePassStoplight(opt.id)}
+                      disabled={busy}
+                      onClick={() => void runAction(() => onUpdatePassStoplight(opt.id))}
                       aria-pressed={isActive}
                       aria-label={`${opt.colorName}: ${opt.ruleTitle}`}
                       title={`${opt.colorName} — ${opt.ruleTitle}`}
-                      className={`relative w-16 h-16 sm:w-[76px] sm:h-[76px] 2xl:w-24 2xl:h-24 rounded-full border-4 transition-all duration-150 cursor-pointer flex items-center justify-center overflow-hidden ${
+                      className={`relative w-[clamp(2.5rem,6.6vh,4.75rem)] h-[clamp(2.5rem,6.6vh,4.75rem)] rounded-full border-4 transition-all duration-150 cursor-pointer disabled:cursor-wait flex items-center justify-center overflow-hidden ${
                         isActive ? lensStyle.lit : lensStyle.unlit
                       }`}
                     >
                       {/* Specular Curved Glass Highlight */}
                       <span
                         aria-hidden="true"
-                        className={`pointer-events-none absolute top-1.5 left-2.5 right-2.5 h-4 rounded-full bg-gradient-to-b from-white/45 to-transparent ${
+                        className={`pointer-events-none absolute top-1 left-2 right-2 h-3.5 rounded-full bg-gradient-to-b from-white/45 to-transparent ${
                           isActive ? 'opacity-90' : 'opacity-25'
                         }`}
                       />
                       {/* Subtle Horizontal Louver Lines */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-3.5 bottom-2.5 h-1 rounded-full bg-black/20"
+                        className="pointer-events-none absolute inset-x-3 bottom-2 h-1 rounded-full bg-black/20"
                       />
                     </button>
                   </div>
@@ -1002,18 +1014,18 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
             </div>
 
             {/* Bottom Mast Mount */}
-            <div className="w-10 h-2.5 bg-neutral-800 border-x border-b border-neutral-700 rounded-b-lg shrink-0" />
+            <div className="w-9 h-2 bg-neutral-800 border-x border-b border-neutral-700 rounded-b-lg shrink-0" />
           </div>
 
           {/* Active Rule Placard + Compact Tap Switcher */}
-          <div className="w-full space-y-2.5 shrink-0">
+          <div className="w-full space-y-2 shrink-0">
             <div
-              className={`rounded-2xl border px-4 py-3 text-center transition-colors ${activeLensStyle.placard}`}
+              className={`rounded-2xl border px-3 py-2 sm:px-3.5 sm:py-2.5 text-center transition-colors ${activeLensStyle.placard}`}
             >
-              <div className={`text-xl sm:text-2xl font-extrabold leading-tight ${activeLensStyle.title}`}>
+              <div className={`text-lg sm:text-xl font-extrabold leading-tight ${activeLensStyle.title}`}>
                 {activeStoplightMeta.ruleTitle}
               </div>
-              <p className={`text-xs sm:text-sm mt-1 leading-snug ${activeLensStyle.desc}`}>
+              <p className={`text-xs mt-0.5 leading-snug ${activeLensStyle.desc}`}>
                 {activeStoplightMeta.ruleDescription}
               </p>
             </div>
@@ -1026,8 +1038,9 @@ export const FullScreenPassDisplay: React.FC<FullScreenPassDisplayProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => void onUpdatePassStoplight(opt.id)}
-                    className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer truncate ${
+                    disabled={busy}
+                    onClick={() => void runAction(() => onUpdatePassStoplight(opt.id))}
+                    className={`min-h-[38px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer disabled:cursor-wait truncate ${
                       isActive
                         ? lensStyle.shortPillActive
                         : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'

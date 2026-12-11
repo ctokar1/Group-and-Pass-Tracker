@@ -78,6 +78,7 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
 
   const [editingBadgeId, setEditingBadgeId] = useState<string | null>(null);
   const [badgeDraft, setBadgeDraft] = useState('');
+  const [savingBadge, setSavingBadge] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -129,6 +130,8 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
       await onAddStudent(trimmed, newBadgeCode.trim());
       setNewStudentName('');
       setNewBadgeCode('');
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSubmitting(false);
     }
@@ -142,6 +145,8 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
         readyCandidates.map((c) => ({ name: c.name, badgeCode: c.badgeCode }))
       );
       setBulkText('');
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSubmitting(false);
     }
@@ -372,7 +377,7 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                     role="menuitem"
                     onClick={() => {
                       setActionsMenuOpen(false);
-                      void onMarkAllAttendance(true);
+                      void onMarkAllAttendance(true).catch(() => undefined);
                     }}
                     className="w-full px-4 py-2.5 text-left text-sm font-medium text-emerald-300 hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
                   >
@@ -384,7 +389,7 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                     role="menuitem"
                     onClick={() => {
                       setActionsMenuOpen(false);
-                      void onMarkAllAttendance(false);
+                      void onMarkAllAttendance(false).catch(() => undefined);
                     }}
                     className="w-full px-4 py-2.5 text-left text-sm font-medium text-rose-300 hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
                   >
@@ -488,6 +493,8 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                           try {
                             await onRenameStudent(st.id, trimmed);
                             setEditingNameId(null);
+                          } catch {
+                            // toast surfaced by parent
                           } finally {
                             setSavingName(false);
                           }
@@ -553,11 +560,18 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
 
                     {isEditingBadge ? (
                       <form
-                        onSubmit={(e) => {
+                        onSubmit={async (e) => {
                           e.preventDefault();
-                          void onUpdateBadgeCode(st.id, badgeDraft.trim()).then(() =>
-                            setEditingBadgeId(null)
-                          );
+                          if (savingBadge) return;
+                          setSavingBadge(true);
+                          try {
+                            await onUpdateBadgeCode(st.id, badgeDraft.trim());
+                            setEditingBadgeId(null);
+                          } catch {
+                            // toast surfaced by parent
+                          } finally {
+                            setSavingBadge(false);
+                          }
                         }}
                         className="flex flex-wrap items-center gap-2 mt-1.5"
                       >
@@ -576,9 +590,10 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                         />
                         <button
                           type="submit"
-                          className="min-h-[36px] px-3 bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs rounded-lg cursor-pointer"
+                          disabled={savingBadge}
+                          className="min-h-[36px] px-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-black font-bold text-xs rounded-lg cursor-pointer"
                         >
-                          Save
+                          {savingBadge ? 'Saving...' : 'Save'}
                         </button>
                         <button
                           type="button"
@@ -600,7 +615,7 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                     {needsSeat && (
                       <button
                         type="button"
-                        onClick={() => void onDropTardyIntoSeat(st.id)}
+                        onClick={() => void onDropTardyIntoSeat(st.id).catch(() => undefined)}
                         className="min-h-[40px] px-3.5 bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         title="Drop late arrival directly into an open table seat without reshuffling"
                       >
@@ -616,7 +631,9 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => void onSetAttendanceStatus(st.id, 'present')}
+                        onClick={() =>
+                          void onSetAttendanceStatus(st.id, 'present').catch(() => undefined)
+                        }
                         aria-pressed={status === 'present'}
                         className={`min-h-[34px] px-3 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap ${
                           status === 'present'
@@ -628,7 +645,9 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void onSetAttendanceStatus(st.id, 'tardy')}
+                        onClick={() =>
+                          void onSetAttendanceStatus(st.id, 'tardy').catch(() => undefined)
+                        }
                         aria-pressed={status === 'tardy'}
                         className={`min-h-[34px] px-3 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap ${
                           status === 'tardy'
@@ -640,7 +659,9 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void onSetAttendanceStatus(st.id, 'absent')}
+                        onClick={() =>
+                          void onSetAttendanceStatus(st.id, 'absent').catch(() => undefined)
+                        }
                         aria-pressed={status === 'absent'}
                         className={`min-h-[34px] px-3 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap ${
                           status === 'absent'
@@ -747,6 +768,8 @@ export const ClassRosterTab: React.FC<ClassRosterTabProps> = ({
                               setDeletingId(st.id);
                               try {
                                 await onDeleteStudent(st.id);
+                              } catch {
+                                // toast surfaced by parent
                               } finally {
                                 setDeletingId((prev) => (prev === st.id ? null : prev));
                               }

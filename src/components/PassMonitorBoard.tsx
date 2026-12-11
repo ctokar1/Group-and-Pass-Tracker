@@ -183,11 +183,14 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
     }, 3500);
   };
 
-  const runBusy = async (fn: () => Promise<void>) => {
-    if (busy) return;
+  const runBusy = async (fn: () => Promise<void>): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     try {
       await fn();
+      return true;
+    } catch {
+      return false;
     } finally {
       setBusy(false);
     }
@@ -197,10 +200,10 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
     e.preventDefault();
     const targetId = selectedStudentId || eligibleToQueue[0]?.id;
     if (!targetId || busy) return;
-    await runBusy(async () => {
-      await onAddToQueue(targetId);
+    const ok = await runBusy(() => onAddToQueue(targetId));
+    if (ok) {
       setSelectedStudentId('');
-    });
+    }
   };
 
   const handleKioskStudentAction = async (st: StudentDoc) => {
@@ -238,6 +241,8 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
       }
       await onIssuePass(st, kioskDestination);
       showTempFeedback(`${st.name} checked out (${kioskDestination}).`);
+    } catch {
+      // toast surfaced by parent
     } finally {
       setBusy(false);
     }
@@ -415,8 +420,9 @@ export const PassMonitorBoard: React.FC<PassMonitorBoardProps> = ({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => void onUpdatePassStoplight(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-colors ${
+                  disabled={busy}
+                  onClick={() => void runBusy(() => onUpdatePassStoplight(opt.id))}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer disabled:cursor-wait transition-colors ${
                     active
                       ? opt.id === 'green'
                         ? 'bg-emerald-400 text-black border-emerald-300'

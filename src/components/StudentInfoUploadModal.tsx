@@ -228,6 +228,8 @@ export const StudentInfoUploadModal: React.FC<StudentInfoUploadModalProps> = ({
       await onApplyReport({ updates, newStudents });
       resetAll();
       onClose();
+    } catch {
+      // toast surfaced by parent
     } finally {
       setSaving(false);
     }

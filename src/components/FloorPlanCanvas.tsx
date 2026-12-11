@@ -182,9 +182,11 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = React.memo(({
       inFlightSaveRef.current = true;
       lastPropPlanJsonRef.current = JSON.stringify(latestPlanRef.current);
       setDraggingKey(null);
-      Promise.resolve(onSaveFloorPlanRef.current(latestPlanRef.current)).finally(() => {
-        inFlightSaveRef.current = false;
-      });
+      Promise.resolve(onSaveFloorPlanRef.current(latestPlanRef.current))
+        .catch(() => undefined)
+        .finally(() => {
+          inFlightSaveRef.current = false;
+        });
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -333,7 +335,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = React.memo(({
                     const next = { ...draftPlan, whiteboardEdge: edge.id };
                     setDraftPlan(next);
                     latestPlanRef.current = next;
-                    void onSaveFloorPlan(next);
+                    void Promise.resolve(onSaveFloorPlan(next)).catch(() => undefined);
                   }}
                   className={`px-2.5 py-1 rounded-md font-bold text-xs cursor-pointer transition-colors ${
                     draftPlan.whiteboardEdge === edge.id
@@ -357,7 +359,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = React.memo(({
                 const def = createDefaultFloorPlan();
                 setDraftPlan(def);
                 latestPlanRef.current = def;
-                void onSaveFloorPlan(def);
+                void Promise.resolve(onSaveFloorPlan(def)).catch(() => undefined);
               }}
               className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer"
             >
@@ -367,7 +369,9 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = React.memo(({
             {onApplyFloorPlanToAll && (
               <button
                 type="button"
-                onClick={() => void onApplyFloorPlanToAll(draftPlan)}
+                onClick={() =>
+                  void Promise.resolve(onApplyFloorPlanToAll(draftPlan)).catch(() => undefined)
+                }
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs rounded-xl border border-slate-700 flex items-center gap-1.5 cursor-pointer"
                 title="Copy this room arrangement to all class periods"
               >
@@ -629,7 +633,9 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = React.memo(({
                             {projectorMode && onRemoveAbsentFromGroups ? (
                               <button
                                 type="button"
-                                onClick={() => void onRemoveAbsentFromGroups(st)}
+                                onClick={() =>
+                                  void onRemoveAbsentFromGroups(st).catch(() => undefined)
+                                }
                                 className={`p-1 rounded cursor-pointer ${
                                   isHighlighted
                                     ? 'text-black/70 hover:text-rose-800'
